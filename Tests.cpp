@@ -877,7 +877,35 @@ static void testBodies() {
     assert(reader.emptyInventory(root,29));
 }
 
+static int checkCamera(DWORD pid) {
+    HANDLE process=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ,FALSE,pid);
+    if (!process) return 1;
+    wchar_t file[MAX_PATH];
+    DWORD length=MAX_PATH;
+    int result=1;
+    if (QueryFullProcessImageNameW(process,0,file,&length) &&
+        !_wcsicmp(fs::path(file).filename().c_str(),L"adanos.exe") && inspectEngine(file).supported()) {
+        Reader reader(process);
+        for (int pass=0;pass<3 && !reader.address.view;++pass) reader.discover();
+        Camera camera{};
+        reader.refreshPlayer();
+        printf("World %d, actors %d, camera %d, player %d\n",!!reader.address.objects,
+               !!reader.address.actors,!!reader.address.view,!!reader.player);
+        int samples=0;
+        for (;samples<500;++samples) {
+            if (!reader.view(camera)) break;
+            if (samples%20==0 && !reader.refreshItems(camera.eye(),40)) break;
+            Sleep(10);
+        }
+        printf("Camera samples %d/500, items within 40 m: %zu\n",samples,reader.items.size());
+        result=samples==500 ? 0 : 2;
+    }
+    CloseHandle(process);
+    return result;
+}
+
 int main(int argc, char** argv) {
+    if (argc==3 && !strcmp(argv[1],"--camera")) return checkCamera(std::strtoul(argv[2],nullptr,10));
     setvbuf(stdout,nullptr,_IONBF,0);
     using namespace std::chrono_literals;
     auto begin=FpsMeter::Clock::now();
@@ -916,6 +944,19 @@ int main(int argc, char** argv) {
     assert(cache.update(view,80) && !cache.update({},281));
     view.after[4]=44;
     assert(!view.valid());
+    View noEye{{1,2126,2127,2128},camera,{2129,1,9.85f,64,0,0,0,0,1,2130}};
+    assert(noEye.valid() && cache.update(noEye,300));
+    noEye.after[8]=.99812853f;
+    assert(noEye.valid());
+    noEye.after[9]=2129;
+    assert(!noEye.valid());
+    noEye.after[9]=2130;
+    noEye.after[6]=1;
+    assert(!noEye.valid());
+    noEye.after[6]=0;
+    noEye.camera={};
+    assert(!noEye.valid());
+    puts("Camera: explicit eye and verified empty vector OK");
     Interactions a{{100000,436000,436000},{500000,732000,732000},{},1000};
     assert(a.valid());
     a.liveCount=0;

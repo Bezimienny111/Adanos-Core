@@ -238,12 +238,17 @@ struct Camera {
 struct View {
     float before[4];
     Camera camera;
-    float after[6];
+    float after[10];
     bool valid() const {
-        return before[0]==1 && before[1]>0 && before[1]<100000
-            && before[2]==before[1]+1 && before[3]==before[1]+2
-            && after[0]==before[1]+3 && after[1]==1 && camera.valid()
-            && std::abs(camera.eye().x-after[4]) < .2f && std::abs(camera.eye().z-after[5]) < .2f;
+        const float index=before[1];
+        if (before[0]!=1 || !(index>0 && index<100000) || before[2]!=index+1 ||
+            before[3]!=index+2 || after[0]!=index+3 || after[1]!=1 || !camera.valid()) return false;
+        const auto eye=camera.eye();
+        if (std::abs(eye.x-after[4])<.2f && std::abs(eye.z-after[5])<.2f) return true;
+        // Some 1.3.1 frames omit the eye coordinates. Require the complete
+        // empty vector and the next texture descriptor, not just two zeros.
+        return after[4]==0 && after[5]==0 && after[6]==0 && after[7]==0 &&
+               after[9]==index+4;
     }
 };
 

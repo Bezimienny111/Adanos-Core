@@ -13,6 +13,10 @@ Wspólna biblioteka dla Adanosa 1.3.1 (1e5bb572) na Windows x64. Wymaga ReShade 
 
 Aby wyłączyć moduł, przy zamkniętej grze zmień nazwę jego DLL, dopisując `.off`. Analogicznie wyłączysz cały zestaw przez zmianę nazwy `AdanosCore.addon64`. W razie problemów sprawdź `ReShade.log` i `AdanosPlugins.log`. Nieznany plik EXE blokuje uruchomienie modułów. Błąd weryfikacji interfejsu pojedynczej DLL pomija tylko ten moduł.
 
+## Kamera w wydaniu 0.1.2
+
+Gdy renderer pozostawia zerowy wektor za macierzą kamery, Core potwierdza jej układ na podstawie kolejnego indeksu tekstury. Poprawka dotyczy wspólnego odczytu dla VobLocator i ItemMap. Wystarczy zaktualizować `AdanosCore.addon64` przy zamkniętej grze. Do sprawdzenia działającej sesji po kompilacji testów służy `.\build\Tests.exe --camera PID`. Ten tryb odczytuje 500 próbek z obsługiwanego Adanosa bez zmieniania jego stanu.
+
 ## Opcjonalne liczniki w F6
 
 Od wersji 0.1.1 Core wykrywa dodatkowy eksport `GetAdanosMetricsV1` w AdanosFPS.dll. Odczytuje z AdanosFPS.ini ustawienia RAM, VRAM, CPU i GPU. Cztery najmłodsze bity maski odpowiadają tym opcjom w podanej kolejności. Maskę obsługuje wyłącznie wątek HUD. Z licznikiem 0.1.0 pozostaje dostępne przełączanie FPS. Układ struktur API 1 jest zachowany.
