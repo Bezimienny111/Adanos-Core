@@ -59,7 +59,10 @@ inline constexpr Style styles[Count]{
 
 enum Setting { Range, Size, Opacity, Images, ItemFrame, AboveItem, CameraSync, Distance, Status,
                Buildings, Hero, Characters, Empty, EmptyChests, UsedWheels, NpcFrame, EnemyCenter, Filters,
-               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS };
+               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS, ShowRAM, ShowVRAM, ShowCPU, ShowGPU };
+// Optional FPS extension. Only the Core HUD thread reads and writes this mask.
+inline unsigned* metricFlags=nullptr;
+inline unsigned metricBit(int setting) { return 1u<<(setting-ShowRAM); }
 struct Row {
     const wchar_t* key;
     const wchar_t* label;
@@ -125,10 +128,15 @@ inline constexpr Row rows[]{
     {L"",L"Przyspieszenie gry",0},
     {L"RateTenths",L"Mnożnik",15,11,20},
     {L"Shortcut",L"Skrót przełączania",defaultShortcut,0,0x7ff},
-    {L"ShowFPS",L"Licznik FPS",1}
+    {L"ShowFPS",L"Licznik FPS",1},
+    {L"ShowRAM",L"Pamięć RAM",0},
+    {L"ShowVRAM",L"Pamięć dedykowana GPU",0},
+    {L"ShowCPU",L"Obciążenie CPU",0},
+    {L"ShowGPU",L"Obciążenie GPU",0}
 };
-static_assert(std::size(rows)==ShowFPS+1);
+static_assert(std::size(rows)==ShowGPU+1);
 inline const wchar_t* section(int i) {
+    if (i>=ShowRAM) return L"Metrics";
     if (i>=Acceleration) return L"Time";
     return i>=Filters ? L"Filter" : i>=Buildings ? L"Visibility" : L"Main";
 }
@@ -150,6 +158,12 @@ struct Options {
         }
     }
 
+    void loadMetrics() const {
+        if (!metricFlags) return;
+        *metricFlags=0;
+        for (int i=ShowRAM;i<=ShowGPU;++i)
+            if (GetPrivateProfileIntW(section(i),rows[i].key,0,fpsPath.c_str())) *metricFlags|=metricBit(i);
+    }
     std::atomic<unsigned>& fpsValue(int i) const {
         if (i==Acceleration) return fps->active;
         if (i==Rate) return fps->rate;
@@ -158,6 +172,7 @@ struct Options {
     }
     unsigned operator[](int i) const {
         if (i<Acceleration) return values[i];
+        if (i>=ShowRAM) return metricFlags && (*metricFlags&metricBit(i));
         return fps ? fpsValue(i).load() : rows[i].initial;
     }
     bool framed(Category kind) const {
@@ -170,8 +185,12 @@ struct Options {
         const auto& row=rows[i];
         value=std::clamp(value,row.low,row.high);
         if (i<Acceleration) values[i]=value;
-        else fpsValue(i)=value;
-        const auto& file=i==ShowFPS ? fpsPath : i>=Acceleration ? timePath : path;
+        else if (i>=ShowRAM) {
+            if (!metricFlags) return;
+            if (value) *metricFlags|=metricBit(i);
+            else *metricFlags&=~metricBit(i);
+        } else fpsValue(i)=value;
+        const auto& file=i>=ShowFPS ? fpsPath : i>=Acceleration ? timePath : path;
         if (i!=Acceleration)
             saveFailed=!WritePrivateProfileStringW(section(i),row.key,std::to_wstring(value).c_str(),file.c_str());
     }
@@ -229,13 +248,13 @@ struct SettingsLayout : Pages {
     int gap,y,height,screenHeight;
     Plugin tab;
     int count() const {
-        if (tab==FpsTab) return 1;
+        if (tab==FpsTab) return metricFlags ? ShowGPU-ShowFPS+1 : 1;
         if (tab==TimeTab) return ShowFPS-Acceleration;
         if (tab==MapTab) return int(std::size(mapOptions));
         return Acceleration;
     }
     int option(int slot) const {
-        if (tab==FpsTab) return ShowFPS;
+        if (tab==FpsTab) return ShowFPS+slot;
         if (tab==TimeTab) return Acceleration+slot;
         return tab==MapTab ? mapOptions[slot] : slot;
     }

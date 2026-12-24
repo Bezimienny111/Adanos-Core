@@ -99,6 +99,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
     options.fps=&modules.settings;
     modules.settings.load(options.path.c_str());
     modules.settings.load(options.timePath.c_str(),options.fpsPath.c_str());
+    options.loadMetrics();
     modules.enable();
     Scenery scene;
     if ((features.map || features.locator) && !scene.load(dir/L"VobLocator.dat")) scene={};

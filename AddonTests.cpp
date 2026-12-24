@@ -85,7 +85,15 @@ int wmain(int argc,wchar_t** argv) {
         assert(visited==mask);
         modules.enable();
         presented(nullptr,nullptr);
-        if (modules.features.counter) modules.features.counter(GetModuleHandleW(nullptr),false,10);
+        if (modules.features.counter) {
+            if (metricFlags) *metricFlags=15;
+            modules.features.counter(GetModuleHandleW(nullptr),false,10);
+            if (metricFlags) {
+                Sleep(25);
+                *metricFlags=0;
+            }
+            modules.features.counter(GetModuleHandleW(nullptr),false,10);
+        }
     }
     presented(nullptr,nullptr);
     puts("All 16 module combinations, F6 navigation and unload OK");

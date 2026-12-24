@@ -1,5 +1,5 @@
 param([string]$ReShade,[string]$OutDir="$PSScriptRoot\dist",
-      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.0')
+      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.1')
 $ErrorActionPreference='Stop'
 if ($ReShade) {
     $ReShade=(Resolve-Path -LiteralPath $ReShade).Path

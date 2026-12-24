@@ -13,6 +13,10 @@ Wspólna biblioteka dla Adanosa 1.3.1 (1e5bb572) na Windows x64. Wymaga ReShade 
 
 Aby wyłączyć moduł, przy zamkniętej grze zmień nazwę jego DLL, dopisując `.off`. Analogicznie wyłączysz cały zestaw przez zmianę nazwy `AdanosCore.addon64`. W razie problemów sprawdź `ReShade.log` i `AdanosPlugins.log`. Nieznany plik EXE blokuje uruchomienie modułów. Błąd weryfikacji interfejsu pojedynczej DLL pomija tylko ten moduł.
 
+## Opcjonalne liczniki w F6
+
+Od wersji 0.1.1 Core wykrywa dodatkowy eksport `GetAdanosMetricsV1` w AdanosFPS.dll. Odczytuje z AdanosFPS.ini ustawienia RAM, VRAM, CPU i GPU. Cztery najmłodsze bity maski odpowiadają tym opcjom w podanej kolejności. Maskę obsługuje wyłącznie wątek HUD. Z licznikiem 0.1.0 pozostaje dostępne przełączanie FPS. Układ struktur API 1 jest zachowany.
+
 ## Budowanie
 
 Wymagany jest MSVC 2022 x64 z Windows SDK. Uruchom w PowerShell ` .\build.ps1` albo `.\release.ps1`. Pierwszy skrypt kompiluje Core i testy rejestracji, drugi przygotowuje też ZIP Core i SDK. Opcjonalny argument `-ReShade 'ścieżka\ReShade64.dll'` tworzy dodatkowy wariant Full po sprawdzeniu SHA-256. Wyniki trafiają do `dist`. Źródłem biblioteki jest [ReShade](https://reshade.me/). [Licencja ReShade](ReShade-LICENSE.md) dotyczy tej biblioteki.

@@ -386,7 +386,7 @@ static void mapMouse(const Scenery& scene) {
             for (int i=0;i<count;++i) {
                 SettingsLayout layout(height,i,group);
                 assert(layout.top(layout.end)<=height-48 && layout.rowAt(56,layout.top(i)+4)==i);
-                assert(layout.option(i)>=0 && layout.option(i)<=ShowFPS);
+                assert(layout.option(i)>=0 && layout.option(i)<=ShowGPU);
             }
         }
         for (int i=Important;i<Interactive;++i) {
@@ -569,9 +569,25 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     click(sx,layout.top(2)+4);
     ui.bindKey(opts,ctrlKey|shiftKey|'P');
     assert(opts[Shortcut]==(ctrlKey|shiftKey|'P'));
+    unsigned flags=0;
+    assert(!metricFlags && SettingsLayout(900,0,FpsTab).count()==1);
+    metricFlags=&flags;
     tab(FpsTab);
+    assert(layout.count()==5);
     click(sx,layout.top(0)+4);
     assert(!opts.fps->visible);
+    for (int i=1;i<=4;++i) {
+        click(sx,layout.top(i)+4);
+        assert(flags==(1u<<i)-1 && opts[ShowFPS+i]);
+    }
+    flags=0;
+    opts.loadMetrics();
+    assert(flags==15 && !opts.fps->visible);
+    for (int i=1;i<=4;++i) click(sx,layout.top(i)+4);
+    opts.loadMetrics();
+    assert(flags==0);
+    metricFlags=nullptr;
+    puts("FPS independent RAM, VRAM, CPU, GPU controls, old module and INI OK");
     FpsSettings saved;
     saved.load(opts.timePath.c_str(),opts.fpsPath.c_str());
     assert(!saved.active && !saved.visible && saved.rate==15 && saved.shortcut==opts[Shortcut]);

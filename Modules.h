@@ -44,7 +44,10 @@ struct Modules {
             std::lock_guard lock(frameLock);
             if (activeModules==this) activeModules=nullptr;
         }
-        if (features.counter) features.counter(nullptr,false,10);
+        if (features.counter) {
+            metricFlags=nullptr;
+            features.counter(nullptr,false,10);
+        }
         for (auto handle:handles) if (handle) FreeLibrary(handle);
     }
     bool load(Plugin tab,const std::filesystem::path& file) {
@@ -55,6 +58,11 @@ struct Modules {
         if (!query || !attach(features,tab,query())) {
             FreeLibrary(dll);
             return false;
+        }
+        if (tab==FpsTab) {
+            using GetMetrics=unsigned*(*)();
+            auto get=std::bit_cast<GetMetrics>(GetProcAddress(dll,"GetAdanosMetricsV1"));
+            metricFlags=get ? get() : nullptr;
         }
         handles[tab]=dll;
         return true;
