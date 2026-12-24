@@ -1,0 +1,262 @@
+#pragma once
+
+#include "Panels.h"
+#include "Plugin.h"
+#include <windowsx.h>
+#include <tuple>
+
+namespace adanos {
+struct Frame {
+    Hud& hud;
+    Gdiplus::Graphics& g;
+    const Reader& world;
+    const Options& options;
+    const Camera* camera;
+    RECT& current;
+    int& count;
+};
+class Hud {
+    Features features;
+    void marker(Gdiplus::Graphics&,const Marker&,int,int,int,bool,bool,BYTE);
+    RECT waypoint(Gdiplus::Graphics&,const Camera&,Vec3,const Waypoint&);
+    const Scenery& scenery;
+    Atlas atlas;
+    Panels panels;
+    Controls& ui;
+    HINSTANCE owner;
+    HWND window;
+    HWND panelGame{};
+    Options* activeSettings{};
+    static constexpr DWORD baseStyle=WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_TOPMOST;
+    static constexpr DWORD passiveStyle=baseStyle|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE;
+    HDC dc=CreateCompatibleDC(nullptr);
+    HBITMAP buffer{};
+    std::unique_ptr<Gdiplus::Font> icons;
+    using SpriteKey=std::tuple<Category,std::string,int,bool,BYTE>;
+    std::map<SpriteKey,std::unique_ptr<Gdiplus::Bitmap>> sprites;
+    unsigned iconSize=0;
+    Gdiplus::Font labels{L"Segoe UI",13,Gdiplus::FontStyleRegular,Gdiplus::UnitPixel};
+    Gdiplus::StringFormat center;
+    void* bits{};
+    int width{}, height{};
+    RECT previousIcons{};
+    POINT previousOrigin{};
+    int lastCount=-1;
+    unsigned lastRange{};
+    HGDIOBJ original;
+
+    void clearRegion(const RECT& area) {
+        auto* pixels=static_cast<uint32_t*>(bits);
+        for (LONG row=area.top;row<area.bottom;++row)
+            std::fill(pixels+row*width+area.left,pixels+row*width+area.right,0u);
+    }
+
+    static LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+        auto* hud=reinterpret_cast<Hud*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+        if (hud && hud->panelGame) {
+            auto& controls=hud->ui;
+            int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+            switch (message) {
+            case WM_KEYDOWN:
+            case WM_SYSKEYDOWN:
+                if (wp==VK_ESCAPE) {
+                    controls.escapeHeld=true;
+                    return 0;
+                }
+                if (hud->activeSettings && controls.binding) {
+                    if (wp<256 && !(lp&(1L<<30)) && wp!=VK_SHIFT && wp!=VK_CONTROL && wp!=VK_MENU) {
+                        auto mods=modifiers(GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_MENU)<0);
+                        controls.held[wp]=true;
+                        controls.bindKey(*hud->activeSettings,unsigned(wp)|mods);
+                    }
+                    return 0;
+                }
+                break;
+            case WM_KEYUP:
+            case WM_SYSKEYUP:
+                // Wait for release so the game's Escape handler can resume once.
+                if (wp==VK_ESCAPE) {
+                    if (controls.escapeHeld) controls.releaseEscape();
+                    return 0;
+                }
+                break;
+            case WM_RBUTTONDOWN:
+                if (!hud->activeSettings) controls.chooseTarget(x,y);
+                return 0;
+            case WM_LBUTTONDOWN:
+                if (hud->activeSettings) controls.settingsClick(*hud->activeSettings,x,y);
+                else controls.mouseDown(x,y);
+                if (controls.dragging) SetCapture(hwnd);
+                return 0;
+            case WM_MOUSEMOVE:
+                controls.mouseMove(x,y);
+                return 0;
+            case WM_LBUTTONUP:
+                controls.mouseMove(x,y);
+                if (GetCapture()==hwnd) ReleaseCapture();
+                controls.dragging=false;
+                return 0;
+            case WM_CAPTURECHANGED:
+                controls.dragging=false;
+                return 0;
+            case WM_MOUSEWHEEL: {
+                POINT pt{x,y};
+                if (!ScreenToClient(hwnd,&pt)) return 0;
+                int delta=GET_WHEEL_DELTA_WPARAM(wp);
+                if (hud->activeSettings) controls.settingsWheel(*hud->activeSettings,pt.x,pt.y,delta);
+                else controls.mouseWheel(pt.x,pt.y,delta);
+                return 0;
+            }
+            }
+        }
+        if (message==WM_CLOSE) {
+            PostQuitMessage(0);
+            return 0;
+        }
+        return DefWindowProcW(hwnd,message,wp,lp);
+    }
+
+    void panelInput(HWND game,Options* settings=nullptr) {
+        if (panelGame==game && activeSettings==settings) return;
+        HWND previous=panelGame;
+        panelGame=game;
+        activeSettings=settings;
+        if (GetCapture()==window) ReleaseCapture();
+        ui.dragging=false;
+        ui.binding=ui.conflict=false;
+        ui.wheel=0;
+        ui.wheelRow=-1;
+        ui.mouseX=ui.mouseY=-1;
+        if (previous==game) return;
+        SetWindowLongPtrW(window,GWL_EXSTYLE,game ? baseStyle : passiveStyle);
+        SetWindowPos(window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+        if (game) {
+            if (GetForegroundWindow()==game) SetForegroundWindow(window);
+        } else if (GetForegroundWindow()==window && IsWindow(previous)) SetForegroundWindow(previous);
+    }
+    void label(Gdiplus::Graphics& g, const Gdiplus::Font& font, int x,int y,
+               COLORREF color,const wchar_t* value,BYTE alpha,bool centered=true) {
+        using namespace Gdiplus;
+        const auto* format=centered ? &center : StringFormat::GenericDefault();
+        SolidBrush shadow(Color(BYTE(alpha*3/4),0,0,0));
+        SolidBrush ink(Color(alpha,GetRValue(color),GetGValue(color),GetBValue(color)));
+        g.DrawString(value,-1,&font,PointF(float(x),float(y+1)),format,&shadow);
+        g.DrawString(value,-1,&font,PointF(float(x),float(y)),format,&ink);
+    }
+public:
+    void drawLocator(Frame& frame);
+    void drawMap(Frame& frame);
+    Hud(const Scenery& scene,const std::filesystem::path& gui,Controls& controls,
+        Features plugins,HINSTANCE module=GetModuleHandleW(nullptr))
+        :features(plugins),scenery(scene),atlas(scene,gui),ui(controls),owner(module) {
+        WNDCLASSW cls{};
+        cls.lpfnWndProc=windowProc;
+        cls.hInstance=owner;
+        cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+        cls.lpszClassName=L"AdanosVobLocator";
+        RegisterClassW(&cls);
+        window=CreateWindowExW(passiveStyle,cls.lpszClassName,L"Adanos VobLocator",WS_POPUP,
+            0,0,1,1,nullptr,nullptr,cls.hInstance,nullptr);
+        SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
+        original=GetCurrentObject(dc,OBJ_BITMAP);
+        center.SetAlignment(Gdiplus::StringAlignmentCenter);
+        center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    }
+    ~Hud() {
+        panelInput(nullptr);
+        DestroyWindow(window);
+        UnregisterClassW(L"AdanosVobLocator",owner);
+        DeleteDC(dc);
+        DeleteObject(buffer);
+    }
+    HWND foregroundGame() const {
+        HWND active=GetForegroundWindow();
+        return active==window ? panelGame : active;
+    }
+    void hide() {
+        panelInput(nullptr);
+        lastCount=-1;
+        if (IsWindowVisible(window)) ShowWindow(window,SW_HIDE);
+    }
+    bool draw(HWND game,const Reader& world,Options& options,const Camera* camera) {
+        RECT rect{};
+        POINT origin{};
+        if (!GetClientRect(game,&rect) || !ClientToScreen(game,&origin) || rect.right<1 || rect.bottom<1)
+            return false;
+        if (width!=rect.right || height!=rect.bottom) {
+            SelectObject(dc,original);
+            if (buffer) DeleteObject(buffer);
+            BITMAPINFO info{};
+            info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth=rect.right;
+            info.bmiHeader.biHeight=-rect.bottom;
+            info.bmiHeader.biPlanes=1;
+            info.bmiHeader.biBitCount=32;
+            buffer=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+            if (!buffer) return false;
+            SelectObject(dc,buffer);
+            width=rect.right;
+            height=rect.bottom;
+            lastCount=-1;
+            previousIcons={};
+        }
+        bool worldView=camera && ui.panel==Panel::None;
+        bool partial=worldView && lastCount>=0 && origin.x==previousOrigin.x && origin.y==previousOrigin.y;
+        RECT statusArea{0,0,std::min(400L,rect.right),std::min(60L,rect.bottom)};
+        RECT current{};
+        if (partial) {
+            clearRegion(previousIcons);
+            clearRegion(statusArea);
+        }
+        Gdiplus::Bitmap layer(width,height,width*4,PixelFormat32bppPARGB,static_cast<BYTE*>(bits));
+        Gdiplus::Graphics g(&layer);
+        // Keep mouse ownership across brief interruptions in the camera feed.
+        bool interactive=ui.panel==Panel::Settings ||
+            (ui.panel==Panel::Map && (camera || (panelGame && !activeSettings)) && width>=614 && height>=376);
+        // A fully transparent layered pixel passes mouse clicks through to the game.
+        if (!partial) g.Clear(Gdiplus::Color(interactive ? 48 : 0,0,0,0));
+        g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+        int count=0;
+        if (interactive) {
+            POINT cursor;
+            if (GetCursorPos(&cursor) && !ui.dragging) ui.mouseMove(cursor.x-origin.x,cursor.y-origin.y);
+        }
+        if (ui.panel==Panel::Settings) {
+            panels.settings(g,height,ui.current(options),ui,!scenery.grids.empty(),world.player.has_value());
+        } else if (camera) {
+            Frame frame{*this,g,world,options,camera,current,count};
+            if (ui.panel==Panel::None && ui.showMarkers && features.locator) features.locator(frame);
+            if (features.map && (interactive || (ui.panel==Panel::None && ui.target))) features.map(frame);
+        }
+        if ((ui.panel==Panel::None && ui.showMarkers && options[Status]) || (!camera && ui.panel!=Panel::Settings)) {
+            wchar_t text[96];
+            if (camera) swprintf_s(text,L"VobLocator    %u m    |    %d",options[Range]/100,count);
+            else wcscpy_s(text,L"Adanos    |    czekam na świat gry");
+            label(g,labels,18,39,RGB(255,231,173),text,200,false);
+        }
+        g.Flush(Gdiplus::FlushIntentionSync);
+        SIZE pixels{width,height};
+        POINT zero{};
+        BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        // Include old positions to erase moving or removed markers. The counter
+        // only expands the dirty region when its text changes.
+        IntersectRect(&current,&current,&rect);
+        RECT dirty{};
+        UnionRect(&dirty,&previousIcons,&current);
+        if (options[Status] && (lastCount!=count || lastRange!=options[Range]))
+            UnionRect(&dirty,&dirty,&statusArea);
+        if (!partial || !IsRectEmpty(&dirty)) {
+            UPDATELAYEREDWINDOWINFO update{sizeof(update),nullptr,&origin,&pixels,dc,&zero,0,&blend,
+                                           ULW_ALPHA,partial ? &dirty : nullptr};
+            if (!UpdateLayeredWindowIndirect(window,&update)) return false;
+        }
+        previousOrigin=origin;
+        previousIcons=current;
+        lastCount=worldView ? count : -1;
+        lastRange=options[Range];
+        if (!IsWindowVisible(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
+        panelInput(interactive ? game : nullptr,ui.panel==Panel::Settings ? &options : nullptr);
+        return true;
+    }
+};
+} // namespace adanos
