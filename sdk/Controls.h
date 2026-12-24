@@ -59,7 +59,15 @@ inline constexpr Style styles[Count]{
 
 enum Setting { Range, Size, Opacity, Images, ItemFrame, AboveItem, CameraSync, Distance, Status,
                Buildings, Hero, Characters, Empty, EmptyChests, UsedWheels, NpcFrame, EnemyCenter, Filters,
-               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS, ShowRAM, ShowVRAM, ShowCPU, ShowGPU };
+               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS, ShowRAM, ShowVRAM, ShowCPU, ShowGPU, MapShortcut };
+inline bool isShortcut(int i) { return i==Shortcut || i==MapShortcut; }
+inline bool allowedMapKey(unsigned code) {
+    if (code==VK_F7) return true;
+    const auto key=code&255;
+    // Keep map navigation and settings keys available while the map is open.
+    return allowedShortcut(code) && key!=VK_RETURN && key!=VK_OEM_4 && key!=VK_OEM_6 &&
+           key!=VK_OEM_PLUS && key!=VK_OEM_MINUS;
+}
 // Optional FPS extension. Only the Core HUD thread reads and writes this mask.
 inline unsigned* metricFlags=nullptr;
 inline unsigned metricBit(int setting) { return 1u<<(setting-ShowRAM); }
@@ -132,10 +140,12 @@ inline constexpr Row rows[]{
     {L"ShowRAM",L"Pamięć RAM",0},
     {L"ShowVRAM",L"Pamięć dedykowana GPU",0},
     {L"ShowCPU",L"Obciążenie CPU",0},
-    {L"ShowGPU",L"Obciążenie GPU",0}
+    {L"ShowGPU",L"Obciążenie GPU",0},
+    {L"MapShortcut",L"Skrót otwierania mapy",VK_F7,0,0x7ff}
 };
-static_assert(std::size(rows)==ShowGPU+1);
+static_assert(std::size(rows)==MapShortcut+1);
 inline const wchar_t* section(int i) {
+    if (i==MapShortcut) return L"Main";
     if (i>=ShowRAM) return L"Metrics";
     if (i>=Acceleration) return L"Time";
     return i>=Filters ? L"Filter" : i>=Buildings ? L"Visibility" : L"Main";
@@ -147,8 +157,11 @@ struct Options {
     unsigned values[Acceleration]{};
     FpsSettings* fps=nullptr;
     bool saveFailed=false;
+    unsigned mapKey=VK_F7;
 
     explicit Options(const wchar_t* ini,const Options* fallback=nullptr):path(ini),timePath(ini),fpsPath(ini) {
+        auto code=GetPrivateProfileIntW(section(MapShortcut),rows[MapShortcut].key,VK_F7,ini);
+        if (allowedMapKey(code)) mapKey=code;
         for (int i=0;i<Acceleration;++i) {
             const auto& row=rows[i];
             unsigned initial=fallback ? fallback->values[i] : row.initial;
@@ -171,6 +184,7 @@ struct Options {
         return fps->visible;
     }
     unsigned operator[](int i) const {
+        if (i==MapShortcut) return mapKey;
         if (i<Acceleration) return values[i];
         if (i>=ShowRAM) return metricFlags && (*metricFlags&metricBit(i));
         return fps ? fpsValue(i).load() : rows[i].initial;
@@ -180,26 +194,28 @@ struct Options {
         return isLoose(kind) && (values[ItemFrame]==2 || (values[ItemFrame]==1 && isPlant(kind)));
     }
     void change(int i,unsigned value) {
-        if (i>=Acceleration && !fps) return;
+        if (i==MapShortcut && !allowedMapKey(value)) return;
+        if (i>=Acceleration && i!=MapShortcut && !fps) return;
         if (i==Shortcut && !allowedShortcut(value)) return;
         const auto& row=rows[i];
         value=std::clamp(value,row.low,row.high);
         if (i<Acceleration) values[i]=value;
+        else if (i==MapShortcut) mapKey=value;
         else if (i>=ShowRAM) {
             if (!metricFlags) return;
             if (value) *metricFlags|=metricBit(i);
             else *metricFlags&=~metricBit(i);
         } else fpsValue(i)=value;
-        const auto& file=i>=ShowFPS ? fpsPath : i>=Acceleration ? timePath : path;
+        const auto& file=(i<Acceleration || i==MapShortcut) ? path : i>=ShowFPS ? fpsPath : timePath;
         if (i!=Acceleration)
             saveFailed=!WritePrivateProfileStringW(section(i),row.key,std::to_wstring(value).c_str(),file.c_str());
     }
     void adjust(int i,int direction) {
-        if (i==Shortcut) return;
+        if (isShortcut(i)) return;
         change(i,unsigned(std::max(0,int((*this)[i])+direction*int(rows[i].step))));
     }
     std::wstring valueText(int i) const {
-        if (i==Shortcut) return shortcutText((*this)[i]);
+        if (isShortcut(i)) return shortcutText((*this)[i]);
         if (i==Rate) return rateText((*this)[i]);
         if (i==Range) return std::to_wstring(values[i]/100)+L" m";
         if (i==Size) return std::to_wstring(values[i])+L" px";
@@ -235,7 +251,7 @@ struct Pages {
 
 enum Plugin { LocatorTab, MapTab, TimeTab, FpsTab, TabCount };
 inline constexpr const wchar_t* pluginNames[]{L"VobLocator",L"ItemMapa",L"Czas",L"FPS"};
-inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels};
+inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels,MapShortcut};
 
 struct SettingsLayout : Pages {
     static constexpr int x=24, width=468, minus=x+272, plus=x+422, button=32;
@@ -383,9 +399,12 @@ struct Controls {
     }
     void bindKey(Options& options,unsigned code) {
         if (!binding) return;
-        conflict=!allowedShortcut(code);
+        const bool mapBinding=tab==MapTab;
+        conflict=mapBinding ? !allowedMapKey(code) || (installed(TimeTab) && code==options[Shortcut])
+                            : !allowedShortcut(code) || (installed(MapTab) && code==mapKey(options));
         if (conflict) return;
-        options.change(Shortcut,code);
+        current(options).change(mapBinding ? MapShortcut : Shortcut,code);
+        held[code&255]=true;
         binding=false;
     }
     int mouseX=-1,mouseY=-1,wheel=0;
@@ -421,7 +440,7 @@ struct Controls {
         if (slot<0 || (tab==TimeTab && !options.fps)) return;
         selected=slot;
         int i=settings.option(slot);
-        if (i==Shortcut) {
+        if (isShortcut(i)) {
             binding=true;
             return;
         }
@@ -509,12 +528,27 @@ struct Controls {
             filter=Important+(filter-Important+side+count)%count;
         }
     }
+    unsigned mapKey(const Options& options) const {
+        const auto code=mapOptionsFile ? mapOptionsFile->mapKey : options.mapKey;
+        return installed(TimeTab) && code==options[Shortcut] ? VK_F7 : code;
+    }
+    bool toggleMap(unsigned code,bool edge,unsigned mods) {
+        if (!edge || !installed(MapTab) || (code&~255u)!=mods) return false;
+        panel=panel==Panel::Map ? Panel::None : Panel::Map;
+        dragging=false;
+        request.reset();
+        return true;
+    }
     bool poll(Options& options,bool playing,bool shift,bool ctrl) {
         Panel before=panel;
         if (pollEscape(playing,(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0)) return true;
         if (binding) return false;
         if (pressed(VK_F6,playing)) panel=panel==Panel::Settings ? Panel::None : Panel::Settings;
-        if (installed(MapTab) && pressed(VK_F7,playing)) panel=panel==Panel::Map ? Panel::None : Panel::Map;
+        if (installed(MapTab)) {
+            const unsigned code=mapKey(options);
+            if (toggleMap(code,pressed(code&255,playing),modifiers(ctrl,shift,GetAsyncKeyState(VK_MENU)<0)))
+                return true;
+        }
         if (panel!=Panel::Map) request.reset();
         bool clear=pressed(VK_DELETE,playing && panel!=Panel::Settings) && (target || request);
         if (clear) clearTarget();
@@ -528,7 +562,7 @@ struct Controls {
             int n=settings.count();
             selected=(selected+side+n)%n;
             int i=settings.option(selected);
-            if (pressed(VK_RETURN,playing) && i==Shortcut && options.fps) {
+            if (pressed(VK_RETURN,playing) && (i==MapShortcut || (i==Shortcut && options.fps))) {
                 binding=true;
                 conflict=false;
                 return true;

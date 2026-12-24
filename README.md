@@ -9,9 +9,13 @@ Wspólna biblioteka dla Adanosa 1.3.1 (1e5bb572) na Windows x64. Wymaga ReShade 
 3. Przy przejściu z dawnego wydania wyłącz `VobLocator.addon64` i `AdanosFPS.addon64` przez dopisanie `.off` do nazw. Zachowaj `VobLocator.ini` oraz `VobLocator.dat`. Nie uruchamiaj dodatkowego programu VobLocator.exe.
 4. Rozpakuj wybrane wtyczki. Powinny trafić do `AdanosPlugins`. Core obsługuje VobLocator, ItemMap, AdanosFPS i TimeMultiplier. Instaluj DLL tylko z zaufanego źródła. Pliki z końcówką `.ini.example` pokazują wartości domyślne. F6 zapisuje zmiany obok pliku gry.
 5. Przy pierwszej instalacji mapy lub Locatora oraz po zmianach modów uruchom `Prepare-Index.cmd`. Ten jednorazowy etap wymaga Pythona 3.10+ i NumPy (`python -m pip install numpy`). Indeks powstaje lokalnie z katalogu Data. Gra nie wymaga uruchomionego Pythona.
-6. Uruchom grę jak zwykle. **F6** otwiera ustawienia, **Tab** zmienia zakładkę, **Esc** zamyka okno lub anuluje przypisywanie klawisza. Menu otwiera się przy co najmniej jednej zgodnej DLL. F6 i F7 proszą grę o pauzę. Potwierdzenie pojawia się w stopce. Ctrl+Shift+End zatrzymuje moduły do ponownego uruchomienia gry.
+6. Uruchom grę jak zwykle. **F6** otwiera ustawienia, **Tab** zmienia zakładkę, **Esc** zamyka okno lub anuluje przypisywanie klawisza. Menu otwiera się przy co najmniej jednej zgodnej DLL. Menu i mapa proszą grę o pauzę. Potwierdzenie pojawia się w stopce. Ctrl+Shift+End zatrzymuje moduły do ponownego uruchomienia gry.
 
 Aby wyłączyć moduł, przy zamkniętej grze zmień nazwę jego DLL, dopisując `.off`. Analogicznie wyłączysz cały zestaw przez zmianę nazwy `AdanosCore.addon64`. W razie problemów sprawdź `ReShade.log` i `AdanosPlugins.log`. Nieznany plik EXE blokuje uruchomienie modułów. Błąd weryfikacji interfejsu pojedynczej DLL pomija tylko ten moduł.
+
+## ItemMapa w wydaniu 0.1.3
+
+W **F6 → ItemMapa → Skrót otwierania mapy** możesz zmienić domyślny F7. Core zapisuje wybór w `ItemMap.ini`. Do filtrowania pulpitów z premią użyj ItemMap 0.1.1 lub nowszej.
 
 ## Kamera w wydaniu 0.1.2
 

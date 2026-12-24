@@ -106,6 +106,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
     Controls ui;
     ui.available=features.mask();
     ui.mapOptionsFile=&mapConfig;
+    mapConfig.mapKey=ui.mapKey(options);
     if (!ui.installed(ui.tab)) ui.nextTab(1);
     PanelPause pause(reader);
     Hud hud(scene,dir.parent_path()/L"Data"/L"gui.pak",ui,features,owner);
@@ -148,7 +149,10 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                 items=actors=0;
             }
         }
-        if (ui.panel!=previousPanel) items=actors=nextPanel=0;
+        if (ui.panel!=previousPanel) {
+            items=actors=nextPanel=0;
+            if (ui.panel==Panel::Map) reader.beginMap();
+        }
         if (features.locator && toggle.poll(down('Y'),playing && ui.panel==Panel::None)) {
             items=actors=0;
             hud.hide();

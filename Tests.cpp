@@ -192,7 +192,7 @@ static void simulatedWorld() {
     inventory.id=29;
     inventory.stacks={100000,100040,100080};
     std::array<uint8_t,0xc000> app{};
-    std::array<uint8_t,0xc00> interaction{};
+    std::array<uint8_t,0xc28> interaction{};
     auto set=[&](size_t offset,const auto& value) {
         std::memcpy(app.data()+offset,&value,sizeof(value));
     };
@@ -248,12 +248,47 @@ static void simulatedWorld() {
     box.usedByPlayer=1;
     assert(reader.refreshItems({},35,true) && reader.items[0].used);
     box.useType=64;
-    assert(reader.refreshItems({},35,true) && reader.items[0].category==Bookstand && !reader.items[0].used);
-    scene.stands={{box.position,"bookstand"},{{1000,0,20},"bookstand_smith"}};
+    box.name[0]=0;
+    scene.stands={{box.position,"bookstand_alchemy_01"},{{1000,0,20},"bookstand_chronicles_01"},
+                  {{1100,0,20},"stoneplate_ancientwisdom_01"}};
     assert(reader.refreshItems({},35,false,&scene) && reader.items.size()==1);
+    assert(reader.refreshItems({},35,true,&scene) && reader.items.size()==4);
+    assert(reader.items[0].used && reader.items[0].title(scene)==L"Pulpit alchemii");
+    for (int filter:{int(Bookstand),Important,Bonuses,AllItems}) {
+        assert(!reader.items[0].onPage(filter) && !reader.items[2].onPage(filter));
+        assert(reader.items.back().onPage(filter));
+    }
+    box.usedByPlayer=0;
+    assert(reader.refreshItems({},35,true,&scene) && reader.items[0].onPage(Bookstand));
+    box.removed=1;
     assert(reader.refreshItems({},35,true,&scene) && reader.items.size()==3);
-    assert(reader.items.back().onPage(Bookstand) && reader.items.back().onPage(Important));
-    assert(reader.items.back().title(scene)==L"Pulpit kowalstwa");
+    box.removed=0;
+    assert(bonusStand("g3_object_interact_bookstand_ancientwisdom_01"));
+    assert(!bonusStand("bookstand_01") && !bonusStand("stoneplate_02"));
+    assert(bonusStand("bookstand_smith_01") && bonusStand("bs_ancientwisdom"));
+    HeroUsePoint point{};
+    point.type=99;
+    point.position=scene.stands.back().point;
+    point.entity=177;
+    auto first=reinterpret_cast<uintptr_t>(&point);
+    Array usePoints{first,first+sizeof(point),first+sizeof(point)};
+    std::vector<uint8_t> sim(0x10608),stateData(0xa88);
+    auto statePtr=stateData.data();
+    std::memcpy(sim.data()+0x10600,&statePtr,sizeof(statePtr));
+    std::memcpy(statePtr+0xa70,&usePoints,sizeof(usePoints));
+    set(0xfc0,sim.data());
+    UsedPointNode readPoint{0,0,0,0,177};
+    auto usedRoot=&readPoint;
+    std::memcpy(interaction.data()+0xc18,&usedRoot,sizeof(usedRoot));
+    assert(reader.refreshItems({},35,true,&scene) && !reader.items.back().onPage(Bookstand));
+    assert(reader.items[0].onPage(Bookstand));
+    readPoint.id=178;
+    reader.beginMap();
+    assert(reader.refreshItems({},35,true,&scene) && reader.items.back().onPage(Bookstand));
+    point.used=1;
+    reader.beginMap();
+    assert(reader.refreshItems({},35,true,&scene) && !reader.items.back().onPage(Bookstand));
+    puts("Map: bonus lecterns and stones, duplicate, read and removed markers OK");
     reader.refreshActors(1000);
     assert(reader.player && reader.player->z==3);
     assert(reader.people.size()==1 && reader.people[0].category==Corpse);
@@ -386,7 +421,7 @@ static void mapMouse(const Scenery& scene) {
             for (int i=0;i<count;++i) {
                 SettingsLayout layout(height,i,group);
                 assert(layout.top(layout.end)<=height-48 && layout.rowAt(56,layout.top(i)+4)==i);
-                assert(layout.option(i)>=0 && layout.option(i)<=ShowGPU);
+                assert(layout.option(i)>=0 && layout.option(i)<=MapShortcut);
             }
         }
         for (int i=Important;i<Interactive;++i) {
@@ -534,8 +569,19 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     mapIni.change(Size,24);
     click(layout.plus+4,layout.top(1)+4);
     assert(opts[Size]==previousSize && mapIni[Size]==25 && Options(mapIni.path.c_str())[Size]==25);
-    ui.mapOptionsFile=nullptr;
-    assert(layout.option(1)==Size && layout.option(3)==UsedWheels);
+    assert(layout.option(1)==Size && layout.option(3)==UsedWheels && layout.option(4)==MapShortcut);
+    mapIni.change(MapShortcut,VK_F7);
+    click(sx,layout.top(4)+4);
+    assert(ui.binding);
+    ui.bindKey(opts,VK_F6);
+    assert(ui.binding && ui.conflict && ui.mapKey(opts)==VK_F7);
+    constexpr unsigned mapCode=ctrlKey|'M';
+    ui.bindKey(opts,mapCode);
+    assert(!ui.binding && ui.mapKey(opts)==mapCode && Options(mapIni.path.c_str())[MapShortcut]==mapCode);
+    Controls probe;
+    assert(!probe.toggleMap(mapCode,true,0) && !probe.toggleMap(mapCode,false,ctrlKey));
+    assert(probe.toggleMap(mapCode,true,ctrlKey) && probe.panel==Panel::Map);
+    assert(probe.toggleMap(mapCode,true,ctrlKey) && probe.panel==Panel::None);
     tab(TimeTab);
     click(sx,layout.top(0)+4);
     assert(!opts.fps && !opts[Acceleration]);
@@ -560,6 +606,11 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     click(sx,layout.top(2)+4);
     assert(ui.binding);
     key(VK_F7);
+    assert(ui.binding && ui.conflict);
+    ui.bindKey(opts,mapCode);
+    assert(ui.binding && ui.conflict);
+    mapIni.change(MapShortcut,VK_F7);
+    ui.mapOptionsFile=nullptr;
     assert(ui.binding && ui.conflict && opts[Shortcut]==defaultShortcut);
     key(VK_ESCAPE);
     assert(!ui.binding && ui.panel==Panel::Settings);
@@ -684,6 +735,9 @@ static void offlineTests(const char* gui) {
             auto stone=std::count_if(scene.stands.begin(),scene.stands.end(),
                 [](const auto& s){return std::strstr(s.name,"stoneplate")!=nullptr;});
             assert(stone>0 && scene.tiles.contains("it_stoneplate"));
+            auto bonuses=std::count_if(scene.stands.begin(),scene.stands.end(),
+                [](const auto& s){return bonusStand(s.name);});
+            printf("Bonus lecterns and fixed stones: %td / %zu\n",bonuses,scene.stands.size());
             printf("Ardea: %td lecterns, ground %.2f m, world: %zu lecterns, %td fixed stones\n",
                    ardea,*y,scene.stands.size()-stone,stone);
         }
@@ -787,7 +841,7 @@ static void offlineTests(const char* gui) {
         for (auto category:{RarePlant,BoostPotion,Tablet,Bookstand}) {
             std::string icon=category==RarePlant ? "it_plant_str" : category==Tablet ? "it_stoneplate_int_01" : "it_potion_hpmax";
             if (category==Bookstand) icon="it_book";
-            world.items.push_back({world.items[1].position,category,icon});
+            world.items.push_back({world.items[1].position,category,icon,false,category==Bookstand ? "bookstand_alchemy_01" : ""});
             ++world.itemRevision;
             ui.filter=category;
             const auto dedicated=chestPixel();

@@ -10,6 +10,12 @@
 
 namespace adanos {
 
+inline bool bonusStand(std::string_view id) {
+    return id=="bs_alchemy" || id=="bs_smith" || id=="bs_ancientwisdom" ||
+           id.find("bookstand_alchemy")!=id.npos || id.find("bookstand_smith")!=id.npos ||
+           id.find("bookstand_ancientwisdom")!=id.npos || id.find("stoneplate_ancientwisdom")!=id.npos;
+}
+
 struct Marker {
     Vec3 position;
     Category category;
@@ -26,10 +32,11 @@ struct Marker {
 
     bool onPage(int filter) const {
         if (category>=Interactive) return false;
+        if (category==Bookstand && (used || !bonusStand(name))) return false;
         if (filter==Important)
             return bonus || category==RarePlant || category==Tablet || category==Teleport ||
                    category==Egg || category==Bookstand || (category>=RichChest && category<=OldChest);
-        if (filter==Bonuses) return bonus || category==Tablet;
+        if (filter==Bonuses) return bonus || category==Tablet || category==Bookstand;
         if (filter==Plant) return isPlant(category);
         if (filter==Potion) return category==Potion || category==BoostPotion;
         return filter==AllItems || category==filter;
@@ -226,20 +233,47 @@ public:
         return state;
     }
 
-    // Both WorldInteraction::container and NpcBodies::body use a tree of
-    // inventories. A missing node does not prove that the inventory is empty.
-    bool emptyInventory(uintptr_t node,uint32_t id) const {
+    template<class Node> bool findNode(uintptr_t node,uint32_t id,Node& entry) const {
         for (int level=0; node>65536 && level<32; ++level) {
-            InventoryNode entry;
             if (!get(node,entry)) break;
-            if (id==entry.id) {
-                const auto& a=entry.stacks;
-                return a.begin==a.end && ((!a.begin && !a.limit) || a.valid(profile::interaction::stackSize));
-            }
+            if (id==entry.id) return true;
             node=id<entry.id ? entry.left : entry.right;
         }
         return false;
     }
+
+    bool emptyInventory(uintptr_t node,uint32_t id) const {
+        InventoryNode entry;
+        if (!findNode(node,id,entry)) return false;
+        const auto& a=entry.stacks;
+        return a.begin==a.end && ((!a.begin && !a.limit) || a.valid(profile::interaction::stackSize));
+    }
+
+    // Reading a fixed lectern changes the used-point set independently of world objects.
+    void refreshStands(const std::vector<size_t>& stands) {
+        uintptr_t simulation{},state{},interaction{},root{};
+        Array characters,points,check;
+        auto app=address.app;
+        if (stands.empty() || !app || !get(app+profile::app::poses,characters) ||
+            appWorld(app,characters)!=address.objects ||
+            !get(app+profile::app::interaction,interaction) || interaction<=65536 ||
+            !get(interaction+profile::interaction::usedPoints,root) ||
+            !get(app+profile::app::simulation,simulation) || simulation<=65536 ||
+            !get(simulation+profile::simulation::state,state) || state<=65536 ||
+            !get(state+profile::simulation::usePoints,points) || !points.valid(sizeof(HeroUsePoint))) return;
+        std::vector<HeroUsePoint> data((points.end-points.begin)/sizeof(HeroUsePoint));
+        if (data.empty() || !read(points.begin,data.data(),points.end-points.begin) ||
+            !get(state+profile::simulation::usePoints,check) || check.begin!=points.begin || check.end!=points.end) return;
+        for (const auto& point:data) {
+            if (point.type!=64 && point.type!=99) continue;
+            UsedPointNode node;
+            if (point.used!=1 && !findNode(root,point.entity,node)) continue;
+            for (auto i:stands)
+                if ((items[i].position-point.position).squared()<.25f) items[i].used=true;
+        }
+    }
+
+    void beginMap() { mapSnapshot.clear(); }
 
     void refreshChests() {
         uintptr_t interaction{}, world{}, root{};
@@ -313,11 +347,17 @@ public:
         items.clear();
         ++itemRevision;
         if (!wholeWorld) mapSnapshot.clear();
+        std::vector<Vec3> removedStands;
         for (const auto& o:objects) {
-            if (!o.visible() || !(o.position.squared()<1e8f)) continue;
+            const bool stand=wholeWorld && o.kind==3 && (o.useType==64 || o.useType==99);
+            if (!o.visible()) {
+                if (stand) removedStands.push_back(o.position);
+                continue;
+            }
+            if (!(o.position.squared()<1e8f)) continue;
             if (!wholeWorld && !((o.position-eye).squared()<range*range)) continue;
             auto id=name(o);
-            if (id.empty() && o.kind==3 && o.useType==64) id="bookstand";
+            if (id.empty() && (stand || (o.kind==3 && o.useType==64))) id="bookstand";
             if (id.empty()) continue;
             for (auto& ch:id) if (ch>='A' && ch<='Z') ch+='a'-'A';
             unsigned use=o.useType;
@@ -342,14 +382,14 @@ public:
                     bonus=trait->second.bonus!=0;
                 }
             }
-            auto kind=classify(o.kind,id,use,bonus);
+            auto kind=stand ? Bookstand : classify(o.kind,id,use,bonus);
             const auto lock=isChest(kind) ? chestLock(o) : Chest;
             if (kind==Chest) kind=lock;
             bonus=bonus && (kind==Ring || kind==Amulet || kind==BoostPotion || kind==Food || kind==Document);
             std::string key;
             if (wholeWorld) key=id;
             if (isChest(kind)) id=kind==HeavyChest ? "it_chest_gold" : kind==RichChest ? "it_chest_good" : "it_chest_normal";
-            else if (kind==Bookstand) id=id.find("stoneplate")!=id.npos ? "it_stoneplate" : "it_book";
+            else if (kind==Bookstand) id=use==99 || id.find("stoneplate")!=id.npos ? "it_stoneplate" : "it_book";
             else if (!alias.empty() && !scenery->tiles.contains(id)) id=std::move(alias);
             float fallback=isPlant(kind) ? .85f : isChest(kind) ? .95f : .25f;
             items.push_back({o.position,kind,std::move(id),false,std::move(key),o.topOffset(fallback),bonus});
@@ -360,21 +400,33 @@ public:
                 marker.lock=lock;
                 marker.keyAlternative=o.hasKey==1 && marker.lock>=LockI && marker.lock<=LockIII;
             }
-            if (kind==Boulder) items.back().used=o.usedByPlayer==1;
+            if (kind==Boulder || (wholeWorld && kind==Bookstand)) items.back().used=o.usedByPlayer==1;
         }
         // Fixed lecterns are also placed in world nodes outside WorldInteraction.
-        if (scenery) {
-            std::vector<Vec3> known;
-            for (const auto& item:items)
-                if (item.category==Bookstand) known.push_back(item.position);
-            for (const auto& stand:scenery->stands) {
+        if (scenery || wholeWorld) {
+            std::vector<size_t> known;
+            for (size_t i=0;i<items.size();++i)
+                if (items[i].category==Bookstand) known.push_back(i);
+            if (scenery) for (const auto& stand:scenery->stands) {
                 if (!wholeWorld && (stand.point-eye).squared()>=range*range) continue;
-                if (std::any_of(known.begin(),known.end(),[&](Vec3 p){return (p-stand.point).squared()<.25f;}))
-                    continue;
+                auto matches=[&](Vec3 p){return (p-stand.point).squared()<.25f;};
+                if (std::any_of(removedStands.begin(),removedStands.end(),matches)) continue;
+                auto found=std::find_if(known.begin(),known.end(),[&](size_t i){return matches(items[i].position);});
                 bool stone=std::string_view(stand.name).find("stoneplate")!=std::string_view::npos;
-                items.push_back({stand.point,Bookstand,stone ? "it_stoneplate" : "it_book",false,stand.name,1.6f});
-                known.push_back(stand.point);
+                auto icon=stone ? "it_stoneplate" : "it_book";
+                if (found!=known.end()) {
+                    // Fill in a missing template without losing the live read flag.
+                    auto& item=items[*found];
+                    if (wholeWorld && !bonusStand(item.name) && bonusStand(stand.name)) {
+                        item.name=stand.name;
+                        item.icon=icon;
+                    }
+                    continue;
+                }
+                known.push_back(items.size());
+                items.push_back({stand.point,Bookstand,icon,false,stand.name,1.6f});
             }
+            if (wholeWorld) refreshStands(known);
         }
         refreshChests();
         if (wholeWorld) mapSnapshot.swap(objects);

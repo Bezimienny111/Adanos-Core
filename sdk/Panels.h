@@ -105,7 +105,7 @@ public:
             }
             int baseline=top+(gap-21)/2;
             line(g,x+18,baseline,body,slot==ui.selected || slot==hot?gold:text,rows[i].label);
-            if (i==Shortcut) {
+            if (isShortcut(i)) {
                 line(g,x+218,baseline,caption,gold,ui.binding ? L"Naciśnij skrót…" : options.valueText(i));
                 continue;
             }

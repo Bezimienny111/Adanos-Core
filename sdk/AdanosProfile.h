@@ -22,13 +22,13 @@ inline constexpr size_t blockers[]{0x640,0x1228,0x1f68,0x1db1,0x392e,0x1df4,0xb7
 inline constexpr size_t menuBlockers[]{0x30,0x556,0x528,0xb08};
 }
 namespace interaction {
-inline constexpr size_t world=0xf0, containers=0xbe8, stackSize=40;
+inline constexpr size_t world=0xf0, containers=0xbe8, usedPoints=0xc18, stackSize=40;
 }
 namespace npc {
 inline constexpr size_t dead=0x99, following=0x9a, leader=0x1b8, member=0x1d8, waiting=0x1d9;
 }
 namespace simulation {
-inline constexpr size_t thread=0x107f8, clock=0x10800;
+inline constexpr size_t state=0x10600, usePoints=0xa70, thread=0x107f8, clock=0x10800;
 }
 namespace clock {
 inline constexpr size_t mutex=0x9d8, epoch=0x1248, paused=0x1250, stopping=0x1268;

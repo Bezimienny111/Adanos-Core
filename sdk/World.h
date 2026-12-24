@@ -116,6 +116,24 @@ struct Pose {
 static_assert(sizeof(Pose)==264 && offsetof(Pose,ragdoll)==196 &&
               offsetof(Pose,attitude)==0xb0 && offsetof(Pose,party)==0xb1);
 
+// App::heroUseRefused checks the flag in the point and the set of used entity IDs.
+struct HeroUsePoint {
+    uint8_t name[24];
+    uint32_t type;
+    uint8_t gap[200];
+    Vec3 position;
+    uint32_t entity;
+    uint8_t tail[172], used, padding[7];
+};
+static_assert(sizeof(HeroUsePoint)==0x1a8 && offsetof(HeroUsePoint,position)==0xe4 &&
+              offsetof(HeroUsePoint,entity)==0xf0 && offsetof(HeroUsePoint,used)==0x1a0);
+
+struct UsedPointNode {
+    uintptr_t left, right, parent;
+    uint32_t color, id;
+};
+static_assert(offsetof(UsedPointNode,id)==0x1c);
+
 struct InventoryNode {
     uintptr_t left, right, parent, color;
     uint32_t id, padding;
