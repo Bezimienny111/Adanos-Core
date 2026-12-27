@@ -2,6 +2,7 @@
 
 #include "Panels.h"
 #include "Plugin.h"
+#include "HudSurface.h"
 #include <windowsx.h>
 #include <tuple>
 
@@ -44,6 +45,13 @@ class Hud {
     int lastCount=-1;
     unsigned lastRange{};
     HGDIOBJ original;
+    RECT previousStats{};
+    std::optional<HeroProgress> displayedXp;
+    // Keep new fields after displayedXp for ExperienceBar 0.1.x.
+    std::optional<HeroVitals> displayedVitals;
+    Draw experience{},utilities{};
+    HudSurface* output{};
+    std::wstring lastCounter;
 
     void clearRegion(const RECT& area) {
         auto* pixels=static_cast<uint32_t*>(bits);
@@ -144,15 +152,42 @@ class Hud {
         g.DrawString(value,-1,&font,PointF(float(x),float(y)),format,&ink);
     }
 public:
-    void drawLocator(Frame& frame);
-    void drawMap(Frame& frame);
+    std::wstring counter;
+    Draw focusDraw{};
+    std::optional<Vital> displayedFocus;
+    RECT previousFocus{};
+    bool needsRefresh(HWND game) const {
+        RECT client{};
+        POINT origin{};
+        return lastCount<0 || !GetClientRect(game,&client) || !ClientToScreen(game,&origin) ||
+               client.right!=width || client.bottom!=height ||
+               origin.x!=previousOrigin.x || origin.y!=previousOrigin.y;
+    }
+    void route(HudSurface* next) {
+        if (next==output) return;
+        if (output) output->hide();
+        output=next;
+        lastCount=-1;
+        counter.clear();
+        lastCounter.clear();
+        // Reset WS_EX_LAYERED before returning from constant alpha to UpdateLayeredWindow.
+        auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
+        SetWindowLongPtrW(window,GWL_EXSTYLE,style & ~LONG_PTR(WS_EX_LAYERED));
+        SetWindowLongPtrW(window,GWL_EXSTYLE,style);
+        if (output) SetLayeredWindowAttributes(window,0,1,LWA_ALPHA);
+    }
+    void drawLocator(Frame& frame,bool late=false);
+    void drawMap(Frame& frame,bool late=false);
+    const std::optional<HeroProgress>& experienceValues() const { return displayedXp; }
+    const std::optional<HeroVitals>& vitalValues() const { return displayedVitals; }
     Hud(const Scenery& scene,const std::filesystem::path& gui,Controls& controls,
-        Features plugins,HINSTANCE module=GetModuleHandleW(nullptr))
-        :features(plugins),scenery(scene),atlas(scene,gui),ui(controls),owner(module) {
+        Features plugins,HINSTANCE module=GetModuleHandleW(nullptr),Draw xp=nullptr,Draw bars=nullptr)
+        :features(plugins),scenery(scene),atlas(scene,gui),ui(controls),owner(module),experience(xp),utilities(bars) {
         WNDCLASSW cls{};
         cls.lpfnWndProc=windowProc;
         cls.hInstance=owner;
         cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+        cls.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
         cls.lpszClassName=L"AdanosVobLocator";
         RegisterClassW(&cls);
         window=CreateWindowExW(passiveStyle,cls.lpszClassName,L"Adanos VobLocator",WS_POPUP,
@@ -163,26 +198,32 @@ public:
         center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
     }
     ~Hud() {
+        if (output) output->hide();
         panelInput(nullptr);
         DestroyWindow(window);
         UnregisterClassW(L"AdanosVobLocator",owner);
         DeleteDC(dc);
         DeleteObject(buffer);
     }
+    // API 1 plug-ins can draw icons directly, so initialize WIC before their first frame.
+    void prepareIcons() { atlas.prepare(); }
     HWND foregroundGame() const {
         HWND active=GetForegroundWindow();
         return active==window ? panelGame : active;
     }
     void hide() {
+        if (output) output->hide();
         panelInput(nullptr);
         lastCount=-1;
         if (IsWindowVisible(window)) ShowWindow(window,SW_HIDE);
     }
-    bool draw(HWND game,const Reader& world,Options& options,const Camera* camera) {
+    bool draw(HWND game,const Reader& world,Options& options,const Camera* camera,HudValues stats={},
+              const wchar_t* locatorNotice=nullptr) {
         RECT rect{};
         POINT origin{};
         if (!GetClientRect(game,&rect) || !ClientToScreen(game,&origin) || rect.right<1 || rect.bottom<1)
             return false;
+        if (output) output->begin();
         if (width!=rect.right || height!=rect.bottom) {
             SelectObject(dc,original);
             if (buffer) DeleteObject(buffer);
@@ -200,9 +241,15 @@ public:
             lastCount=-1;
             previousIcons={};
         }
-        bool worldView=camera && ui.panel==Panel::None;
+        if (ui.panel!=Panel::None) stats={};
+        if (!experience || !options.showExperience()) stats.progress.reset();
+        if (!utilities || !options.showUtilities()) stats.vitals.reset();
+        if (!focusDraw || !options[UiEnabled] || !options[UiFocus]) stats.focus.reset();
+        const bool locatorStatus=features.locator && ui.panel==Panel::None && ui.showMarkers && options[Status];
+        if (!locatorStatus) locatorNotice=nullptr;
+        bool worldView=(camera || stats || !counter.empty() || locatorNotice) && ui.panel==Panel::None;
         bool partial=worldView && lastCount>=0 && origin.x==previousOrigin.x && origin.y==previousOrigin.y;
-        RECT statusArea{0,0,std::min(400L,rect.right),std::min(60L,rect.bottom)};
+        RECT statusArea{0,0,std::min(840L,rect.right),std::min(90L,rect.bottom)};
         RECT current{};
         if (partial) {
             clearRegion(previousIcons);
@@ -217,6 +264,49 @@ public:
         if (!partial) g.Clear(Gdiplus::Color(interactive ? 48 : 0,0,0,0));
         g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
         int count=0;
+        // Keep stationary numbers out of the moving marker bounds.
+        RECT statsDirty{},overlap{};
+        bool changed=stats.progress!=displayedXp || stats.vitals!=displayedVitals;
+        if (!partial || changed || IntersectRect(&overlap,&previousIcons,&previousStats) ||
+            IntersectRect(&overlap,&statusArea,&previousStats)) {
+            if (partial) clearRegion(previousStats);
+            RECT area{};
+            displayedXp=stats.progress;
+            displayedVitals=stats.vitals;
+            auto paint=[&](Draw callback) {
+                RECT bounds{};
+                int unused=0;
+                Frame frame{*this,g,world,options,camera,bounds,unused};
+                auto saved=g.Save();
+                callback(frame);
+                g.Restore(saved);
+                UnionRect(&area,&area,&bounds);
+            };
+            if (displayedXp) paint(experience);
+            if (displayedVitals) paint(utilities);
+            IntersectRect(&area,&area,&rect);
+            if (changed) UnionRect(&statsDirty,&previousStats,&area);
+            previousStats=area;
+        }
+        // Keep top and bottom labels separate when the hero and NPC both take damage.
+        RECT focusDirty{};
+        const bool focusChanged=displayedFocus!=stats.focus;
+        if (!partial || focusChanged || IntersectRect(&overlap,&previousIcons,&previousFocus) ||
+            IntersectRect(&overlap,&statsDirty,&previousFocus) || IntersectRect(&overlap,&statusArea,&previousFocus)) {
+            if (partial) clearRegion(previousFocus);
+            RECT area{};
+            displayedFocus=stats.focus;
+            if (stats.focus) {
+                int unused=0;
+                Frame frame{*this,g,world,options,camera,area,unused};
+                auto saved=g.Save();
+                focusDraw(frame);
+                g.Restore(saved);
+                IntersectRect(&area,&area,&rect);
+            }
+            if (focusChanged) UnionRect(&focusDirty,&previousFocus,&area);
+            previousFocus=area;
+        }
         if (interactive) {
             POINT cursor;
             if (GetCursorPos(&cursor) && !ui.dragging) ui.mouseMove(cursor.x-origin.x,cursor.y-origin.y);
@@ -228,11 +318,24 @@ public:
             if (ui.panel==Panel::None && ui.showMarkers && features.locator) features.locator(frame);
             if (features.map && (interactive || (ui.panel==Panel::None && ui.target))) features.map(frame);
         }
-        if ((ui.panel==Panel::None && ui.showMarkers && options[Status]) || (!camera && ui.panel!=Panel::Settings)) {
+        if (locatorNotice) {
+            label(g,labels,18,39,RGB(255,231,173),locatorNotice,245,false);
+            // Erase the notice on the first normal frame even with zero markers.
+            UnionRect(&current,&current,&statusArea);
+        } else if ((camera && locatorStatus) ||
+            (!camera && !stats && counter.empty() && ui.panel!=Panel::Settings && (ui.panel==Panel::Map || !features.locator))) {
             wchar_t text[96];
             if (camera) swprintf_s(text,L"VobLocator    %u m    |    %d",options[Range]/100,count);
-            else wcscpy_s(text,L"Adanos    |    czekam na świat gry");
+            else wcscpy_s(text,tr(L"Adanos    |    czekam na świat gry",L"Adanos    |    waiting for the game world"));
             label(g,labels,18,39,RGB(255,231,173),text,200,false);
+        }
+        if (!counter.empty()) {
+            Gdiplus::RectF extent;
+            g.MeasureString(counter.c_str(),-1,&labels,Gdiplus::PointF{},&extent);
+            Gdiplus::SolidBrush strip(Gdiplus::Color(218,0,0,0));
+            int top=output ? 12 : 62;
+            g.FillRectangle(&strip,16,top,int(extent.Width)+18,23);
+            label(g,labels,24,top+3,RGB(255,230,167),counter.c_str(),255,false);
         }
         g.Flush(Gdiplus::FlushIntentionSync);
         SIZE pixels{width,height};
@@ -243,9 +346,18 @@ public:
         IntersectRect(&current,&current,&rect);
         RECT dirty{};
         UnionRect(&dirty,&previousIcons,&current);
-        if (options[Status] && (lastCount!=count || lastRange!=options[Range]))
+        UnionRect(&dirty,&dirty,&focusDirty);
+        if (!output) UnionRect(&dirty,&dirty,&statsDirty);
+        if (counter!=lastCounter || (options[Status] && (lastCount!=count || lastRange!=options[Range])))
             UnionRect(&dirty,&dirty,&statusArea);
-        if (!partial || !IsRectEmpty(&dirty)) {
+        lastCounter=counter;
+        if (output) {
+            output->publish(bits,width,height,partial ? dirty : rect,partial ? statsDirty : RECT{},
+                            mapDisplay ? mapDisplay->scale() : 1.f);
+            // Only interactive panels need a nearly invisible mouse/keyboard target.
+            if (interactive) SetWindowPos(window,HWND_TOPMOST,origin.x,origin.y,width,height,SWP_NOACTIVATE);
+            else if (IsWindowVisible(window)) ShowWindow(window,SW_HIDE);
+        } else if (!partial || !IsRectEmpty(&dirty)) {
             UPDATELAYEREDWINDOWINFO update{sizeof(update),nullptr,&origin,&pixels,dc,&zero,0,&blend,
                                            ULW_ALPHA,partial ? &dirty : nullptr};
             if (!UpdateLayeredWindowIndirect(window,&update)) return false;
@@ -254,7 +366,7 @@ public:
         previousIcons=current;
         lastCount=worldView ? count : -1;
         lastRange=options[Range];
-        if (!IsWindowVisible(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
+        if ((!output || interactive) && !IsWindowVisible(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
         panelInput(interactive ? game : nullptr,ui.panel==Panel::Settings ? &options : nullptr);
         return true;
     }

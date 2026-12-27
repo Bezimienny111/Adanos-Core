@@ -11,56 +11,61 @@
 namespace adanos {
 
 struct Style {
-    const wchar_t* name;
+    Localized name;
     COLORREF color;
     const wchar_t* glyph;
 };
 
 inline constexpr Style styles[Count]{
-    {L"Pozostałe przedmioty",RGB(95,236,255),L"◆"},
-    {L"Rośliny",RGB(141,250,104),L"♣"},
-    {L"Złoto",RGB(255,215,59),L"●"},
-    {L"Broń biała i kostury",RGB(255,170,97),L"⚔"},
-    {L"Mikstury",RGB(247,123,245),L"⚗"},
-    {L"Rośliny specjalne",RGB(193,243,57),L"♣"},
-    {L"Mikstury z premią",RGB(255,116,188),L"⚗"},
-    {L"Tablice wiedzy",RGB(246,230,166),L"▤"},
-    {L"Kamienie teleportacyjne",RGB(112,187,255),L"◈"},
-    {L"Smocze jaja",RGB(250,154,124),L"◉"},
-    {L"Broń dystansowa",RGB(255,199,119),L"➶"},
-    {L"Amunicja",RGB(226,192,148),L"➤"},
-    {L"Pancerze",RGB(171,218,250),L"♜"},
-    {L"Tarcze",RGB(128,182,235),L"◒"},
-    {L"Hełmy",RGB(166,192,228),L"♞"},
-    {L"Pierścienie",RGB(244,212,117),L"○"},
-    {L"Amulety",RGB(166,227,234),L"◇"},
-    {L"Zwoje",RGB(205,178,255),L"✧"},
-    {L"Dokumenty i przepisy",RGB(221,207,180),L"▥"},
-    {L"Żywność",RGB(231,155,122),L"●"},
-    {L"Trofea",RGB(209,170,134),L"♠"},
-    {L"Pulpity",RGB(159,231,236),L"▤"},
-    {L"Kamienne koła",RGB(172,183,195),L"◎"},
-    {L"Bogate kufry",RGB(255,146,69),L"♦"},
-    {L"Ciężkie skrzynie",RGB(255,205,51),L"⚔"},
-    {L"Stare skrzynie",RGB(205,147,255),L"✦"},
-    {L"Kufry z zamkiem I",RGB(128,235,172),L"Ⅰ"},
-    {L"Kufry z zamkiem II",RGB(246,214,99),L"Ⅱ"},
-    {L"Kufry z zamkiem III",RGB(255,117,100),L"Ⅲ"},
-    {L"Kufry na klucz",RGB(233,163,255),L"⚿"},
-    {L"Pozostałe kufry",RGB(118,213,243),L"▣"},
-    {L"Obiekty interaktywne",RGB(190,196,230),L"⚙"},
-    {L"Neutralni i nierozpoznani",RGB(167,203,255),L"♟"},
-    {L"Przyjaźni",RGB(128,246,139),L"♟"},
-    {L"Drużyna bohatera",RGB(65,242,224),L"★"},
-    {L"Nieprzychylni",RGB(255,178,65),L"♟"},
-    {L"Wrogowie",RGB(255,84,75),L"⚔"},
-    {L"Ciała",RGB(198,198,198),L"☠"}
+    {{L"Pozostałe przedmioty",L"Other items"},RGB(95,236,255),L"◆"},
+    {{L"Rośliny",L"Plants"},RGB(141,250,104),L"♣"},
+    {{L"Złoto",L"Gold"},RGB(255,215,59),L"●"},
+    {{L"Broń biała i kostury",L"Melee weapons and staves"},RGB(255,170,97),L"⚔"},
+    {{L"Mikstury",L"Potions"},RGB(247,123,245),L"⚗"},
+    {{L"Rośliny specjalne",L"Special plants"},RGB(193,243,57),L"♣"},
+    {{L"Mikstury z premią",L"Stat potions"},RGB(255,116,188),L"⚗"},
+    {{L"Tablice wiedzy",L"Stone tablets"},RGB(246,230,166),L"▤"},
+    {{L"Kamienie teleportacyjne",L"Teleport stones"},RGB(112,187,255),L"◈"},
+    {{L"Smocze jaja",L"Dragon eggs"},RGB(250,154,124),L"◉"},
+    {{L"Broń dystansowa",L"Ranged weapons"},RGB(255,199,119),L"➶"},
+    {{L"Amunicja",L"Ammunition"},RGB(226,192,148),L"➤"},
+    {{L"Pancerze",L"Armor"},RGB(171,218,250),L"♜"},
+    {{L"Tarcze",L"Shields"},RGB(128,182,235),L"◒"},
+    {{L"Hełmy",L"Helmets"},RGB(166,192,228),L"♞"},
+    {{L"Pierścienie",L"Rings"},RGB(244,212,117),L"○"},
+    {{L"Amulety",L"Amulets"},RGB(166,227,234),L"◇"},
+    {{L"Zwoje",L"Scrolls"},RGB(205,178,255),L"✧"},
+    {{L"Dokumenty i przepisy",L"Documents and recipes"},RGB(221,207,180),L"▥"},
+    {{L"Żywność",L"Food"},RGB(231,155,122),L"●"},
+    {{L"Trofea",L"Trophies"},RGB(209,170,134),L"♠"},
+    {{L"Pulpity",L"Lecterns"},RGB(159,231,236),L"▤"},
+    {{L"Kamienne koła",L"Millstones"},RGB(172,183,195),L"◎"},
+    {{L"Bogate kufry",L"Large chests"},RGB(255,146,69),L"♦"},
+    {{L"Ciężkie skrzynie",L"Heavy chests"},RGB(255,205,51),L"⚔"},
+    {{L"Stare skrzynie",L"Old chests"},RGB(205,147,255),L"✦"},
+    {{L"Kufry z zamkiem I",L"Locked chests I"},RGB(128,235,172),L"Ⅰ"},
+    {{L"Kufry z zamkiem II",L"Locked chests II"},RGB(246,214,99),L"Ⅱ"},
+    {{L"Kufry z zamkiem III",L"Locked chests III"},RGB(255,117,100),L"Ⅲ"},
+    {{L"Kufry na klucz",L"Chests requiring a key"},RGB(233,163,255),L"⚿"},
+    {{L"Pozostałe kufry",L"Other chests"},RGB(118,213,243),L"▣"},
+    {{L"Obiekty interaktywne",L"Interactive objects"},RGB(190,196,230),L"⚙"},
+    {{L"Neutralni i nierozpoznani",L"Neutral and unknown"},RGB(167,203,255),L"♟"},
+    {{L"Przyjaźni",L"Friendly"},RGB(128,246,139),L"♟"},
+    {{L"Drużyna bohatera",L"Party members"},RGB(65,242,224),L"★"},
+    {{L"Nieprzychylni",L"Unfriendly"},RGB(255,178,65),L"♟"},
+    {{L"Wrogowie",L"Enemies"},RGB(255,84,75),L"⚔"},
+    {{L"Ciała",L"Corpses"},RGB(198,198,198),L"☠"}
 };
 
 enum Setting { Range, Size, Opacity, Images, ItemFrame, AboveItem, CameraSync, Distance, Status,
                Buildings, Hero, Characters, Empty, EmptyChests, UsedWheels, NpcFrame, EnemyCenter, Filters,
-               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS, ShowRAM, ShowVRAM, ShowCPU, ShowGPU, MapShortcut };
-inline bool isShortcut(int i) { return i==Shortcut || i==MapShortcut; }
+               Acceleration=Filters+int(Count), Rate, Shortcut, ShowFPS, ShowRAM, ShowVRAM, ShowCPU, ShowGPU, MapShortcut,
+               XpEnabled, XpBar, XpLevel, XpPoints, XpNumbers, XpCustom, XpX, XpY, XpLength, XpMode, XpReset,
+               UiEnabled, UiHealth, UiEndurance, UiMana, UiStacked,
+               LootActive, LootToggle, LootOnce, LootRight, LootRange, LootItems, LootPlants,
+               LootBodies, LootCaution, LootHands, LootCombat, LootTransform, LootStatus, GoldenTrail, UiFocus, FrameStyle,
+               MapIconSize, TrailSize, TrailLength };
+inline bool isShortcut(int i) { return i==Shortcut || i==MapShortcut || i==LootToggle || i==LootOnce; }
 inline bool allowedMapKey(unsigned code) {
     if (code==VK_F7) return true;
     const auto key=code&255;
@@ -70,31 +75,37 @@ inline bool allowedMapKey(unsigned code) {
 }
 // Optional FPS extension. Only the Core HUD thread reads and writes this mask.
 inline unsigned* metricFlags=nullptr;
+// Populated only when the UIUtilities extension is loaded. Preserve API 1 row indices.
+inline std::optional<unsigned> focusMode;
+inline unsigned* frameStyle=nullptr;
+// Optional ExperienceBar exports keep the API 1 Options layout unchanged.
+inline unsigned* xpLength=nullptr;
+inline unsigned* xpMode=nullptr;
 inline unsigned metricBit(int setting) { return 1u<<(setting-ShowRAM); }
 struct Row {
     const wchar_t* key;
-    const wchar_t* label;
+    Localized label;
     unsigned initial, low=0, high=1, step=1;
     const wchar_t* inherit=nullptr;
 };
 inline constexpr Row rows[]{
-    {L"SearchDistance",L"Zasięg",3500,100,10000,100},
-    {L"IconSize",L"Rozmiar ikon",24,10,40},
-    {L"IconOpacity",L"Krycie ikon",70,10,100,5},
-    {L"GameIcons",L"Ikony ekwipunku G3",1},
-    {L"ItemFrame",L"Ramka przedmiotów",1,0,2},
-    {L"AboveItem",L"Ikony przedmiotów",1},
-    {L"CameraSync",L"Odświeżanie ikon",1},
-    {L"ShowDistance",L"Odległość przy ikonie",0},
-    {L"ShowStatus",L"Licznik w rogu",1},
-    {L"Buildings",L"Zasłanianie przez budynki",1},
-    {L"Hero",L"Zasłanianie przez bohatera",1},
-    {L"Characters",L"Zasłanianie przez NPC",1},
-    {L"HideEmptyBodies",L"Ukryj opróżnione ciała",1},
-    {L"HideEmptyChests",L"Ukryj puste skrzynie",1},
-    {L"HideUsedWheels",L"Ukryj użyte koła",1},
-    {L"NpcFrame",L"Ramki wrogów i sojuszników",1},
-    {L"EnemyCenter",L"Ikony przeciwników",1},
+    {L"SearchDistance",{L"Zasięg",L"Range"},3500,100,10000,100},
+    {L"IconSize",{L"Rozmiar ikon",L"Icon size"},24,10,40},
+    {L"IconOpacity",{L"Krycie ikon",L"Icon opacity"},70,10,100,5},
+    {L"GameIcons",{L"Ikony ekwipunku G3",L"G3 inventory icons"},1},
+    {L"ItemFrame",{L"Ramka przedmiotów",L"Item frames"},1,0,2},
+    {L"AboveItem",{L"Ikony przedmiotów",L"Item icon position"},1},
+    {L"CameraSync",{L"Odświeżanie ikon",L"Icon refresh"},1},
+    {L"ShowDistance",{L"Odległość przy ikonie",L"Distance next to icons"},0},
+    {L"ShowStatus",{L"Licznik w rogu",L"Corner counter"},1},
+    {L"Buildings",{L"Zasłanianie przez budynki",L"Buildings block icons"},1},
+    {L"Hero",{L"Zasłanianie przez bohatera",L"Hero blocks icons"},1},
+    {L"Characters",{L"Zasłanianie przez NPC",L"NPCs block icons"},1},
+    {L"HideEmptyBodies",{L"Ukryj opróżnione ciała",L"Hide looted corpses"},1},
+    {L"HideEmptyChests",{L"Ukryj puste skrzynie",L"Hide empty chests"},1},
+    {L"HideUsedWheels",{L"Ukryj użyte koła",L"Hide used millstones"},1},
+    {L"NpcFrame",{L"Ramki żywych NPC",L"Frames for living NPCs"},1},
+    {L"EnemyCenter",{L"Ikony przeciwników",L"Enemy icon position"},1},
     {L"Items",styles[Item].name,1},
     {L"Plants",styles[Plant].name,1},
     {L"Gold",styles[Gold].name,1},
@@ -133,19 +144,98 @@ inline constexpr Row rows[]{
     {L"Unfriendly",styles[Unfriendly].name,1,0,1,1,L"NPCs"},
     {L"Hostile",styles[Hostile].name,1,0,1,1,L"NPCs"},
     {L"Corpses",styles[Corpse].name,1},
-    {L"",L"Przyspieszenie gry",0},
-    {L"RateTenths",L"Mnożnik",15,11,20},
-    {L"Shortcut",L"Skrót przełączania",defaultShortcut,0,0x7ff},
-    {L"ShowFPS",L"Licznik FPS",1},
-    {L"ShowRAM",L"Pamięć RAM",0},
-    {L"ShowVRAM",L"Pamięć dedykowana GPU",0},
-    {L"ShowCPU",L"Obciążenie CPU",0},
-    {L"ShowGPU",L"Obciążenie GPU",0},
-    {L"MapShortcut",L"Skrót otwierania mapy",VK_F7,0,0x7ff}
+    {L"",{L"Przyspieszenie gry",L"Speed up game"},0},
+    {L"RateTenths",{L"Mnożnik",L"Multiplier"},15,11,20},
+    {L"Shortcut",{L"Skrót przełączania",L"Toggle hotkey"},defaultShortcut,0,0x7ff},
+    {L"ShowFPS",{L"Licznik FPS",L"FPS counter"},1},
+    {L"ShowRAM",{L"Pamięć RAM",L"RAM usage"},0},
+    {L"ShowVRAM",{L"Pamięć dedykowana GPU",L"Dedicated GPU memory"},0},
+    {L"ShowCPU",{L"Obciążenie CPU",L"CPU usage"},0},
+    {L"ShowGPU",{L"Obciążenie GPU",L"GPU usage"},0},
+    {L"MapShortcut",{L"Skrót otwierania mapy",L"Map hotkey"},VK_F7,0,0x7ff},
+    {L"Enabled",{L"Włącz wtyczkę",L"Enable plugin"},1},
+    {L"Bar",{L"Pasek doświadczenia",L"Experience bar"},1},
+    {L"Level",{L"Poziom bohatera",L"Hero level"},1},
+    {L"Points",{L"Punkty nauki (PN)",L"Learning points (LP)"},1},
+    {L"Numbers",{L"Doświadczenie (XP x/y)",L"Experience (XP x/y)"},1},
+    {L"Custom",{L"Własna pozycja",L"Custom position"},0},
+    {L"X",{L"Pozycja X",L"X position"},50,0,100},
+    {L"Y",{L"Pozycja Y",L"Y position"},89,0,100},
+    {L"LengthPercent",{L"Długość paska",L"Bar length"},100,25,200,5},
+    {L"PerLevel",{L"Tryb licznika XP",L"XP counter mode"},0},
+    {L"",{L"Przywróć pozycję",L"Reset position"},0},
+    {L"Enabled",L"UIUtilities",1},
+    {L"Health",{L"Zdrowie (HP)",L"Health (HP)"},1,0,2},
+    {L"Endurance",{L"Wytrzymałość",L"Stamina"},1,0,2},
+    {L"Mana",L"Mana",1,0,2},
+    {L"Stacked",{L"Układ pasków w grze",L"In-game bar layout"},0},
+    {L"",{L"AutoQuickLoot • automat",L"AutoQuickLoot • auto mode"},0},
+    {L"Toggle",{L"Włącz / wyłącz automat",L"Toggle auto mode"},shiftKey|VK_OEM_1,0,0x7ff},
+    {L"Once",{L"Zbierz okolicę raz",L"Loot nearby once"},VK_OEM_1,0,0x7ff},
+    {L"AreaOnRightClick",{L"Zbieraj okolicę po PPM",L"Right-click to loot area"},0},
+    {L"RadiusDm",{L"Promień",L"Radius"},75,10,200,5},
+    {L"Items",{L"Luźne przedmioty",L"Loose items"},1},
+    {L"Plants",{L"Rośliny",L"Plants"},1},
+    {L"Bodies",{L"Ciała",L"Corpses"},1},
+    {L"Caution",{L"Ochrona przed kradzieżą",L"Theft protection"},1,0,2},
+    {L"AllowHands",{L"Zbieraj z zajętymi rękami",L"Loot with hands full"},0},
+    {L"AllowInCombat",{L"Zbieraj w walce",L"Loot in combat"},0},
+    {L"AllowWhenTransformed",{L"Zbieraj po przemianie",L"Loot while transformed"},0},
+    {L"ShowStatus",{L"Pokazuj stan na ekranie",L"Show status on screen"},1},
+    {L"GoldenTrail",{L"Złoty ślad do celu",L"Golden trail to target"},1},
+    {L"NpcHealth",{L"HP wskazanej postaci",L"Target HP"},1},
+    {L"FrameStyle",{L"Styl ramek",L"Frame style"},1,0,2},
+    {L"IconSize",{L"Rozmiar ikon mapy",L"Map icon size"},24,10,72,2},
+    {L"TrailSize",{L"Rozmiar punktów śladu",L"Trail dot size"},100,50,250,10},
+    {L"TrailLength",{L"Długość śladu",L"Trail length"},18,6,36,3}
 };
-static_assert(std::size(rows)==MapShortcut+1);
+static_assert(std::size(rows)==TrailLength+1);
+
+// Optional ItemMap export. Settings are owned by the map DLL and edited on the HUD thread.
+struct MapDisplayV1 {
+    unsigned values[3]{rows[MapIconSize].initial,rows[TrailSize].initial,rows[TrailLength].initial};
+    unsigned& operator[](int i) { return values[i-MapIconSize]; }
+    float scale() const { return values[TrailSize-MapIconSize]*.01f; }
+};
+inline MapDisplayV1* mapDisplay=nullptr;
+
+// Optional extension: no change to the API 1 layout of Options, Frame or Hud.
+struct TrailV1 {
+    unsigned enabled;
+    bool (*update)(const wchar_t* directory,Vec3 from,Vec3 goal);
+    void (*clear)(bool release);
+};
+inline TrailV1* trailConfig=nullptr;
+
+// Separate export so that existing API 1 DLLs keep the same Options and Hud layout.
+enum class LootNotice {
+    None, Active, Hands, Combat, Transformed, Nearby, Once, Empty, Error,
+    Waiting, Snapshot, Busy, Focus, Incapacitated, Objects, Hidden, Refused, Disabled
+};
+struct LootSettings {
+    std::atomic<unsigned> values[LootStatus-LootActive+1]{};
+    std::atomic<bool> blocked{true};
+    std::atomic<LootNotice> notice{LootNotice::None};
+    char ignored[2048]{};
+    std::atomic<unsigned>& operator[](int i) { return values[i-LootActive]; }
+};
+inline LootSettings* lootConfig=nullptr;
+inline std::wstring lootPath;
+
+inline void loadLoot(const wchar_t* file) {
+    lootPath=file;
+    for (int i=LootActive;i<=LootStatus;++i) {
+        const auto& row=rows[i];
+        unsigned v=i==LootActive ? 0 : GetPrivateProfileIntW(L"Main",row.key,row.initial,file);
+        (*lootConfig)[i]=v>=row.low && v<=row.high && (!isShortcut(i) || allowedShortcut(v)) ? v : row.initial;
+    }
+    wchar_t ignored[2048]{};
+    auto n=GetPrivateProfileStringW(L"Main",L"IgnoredItems",L"It_Bradley_SlaveList;",ignored,2048,file);
+    if (n>=2047 || !WideCharToMultiByte(CP_UTF8,0,ignored,-1,lootConfig->ignored,2048,nullptr,nullptr))
+        lootConfig->notice=LootNotice::Error;
+}
 inline const wchar_t* section(int i) {
-    if (i==MapShortcut) return L"Main";
+    if (i>=MapShortcut) return L"Main";
     if (i>=ShowRAM) return L"Metrics";
     if (i>=Acceleration) return L"Time";
     return i>=Filters ? L"Filter" : i>=Buildings ? L"Visibility" : L"Main";
@@ -158,6 +248,44 @@ struct Options {
     FpsSettings* fps=nullptr;
     bool saveFailed=false;
     unsigned mapKey=VK_F7;
+    // Keep the API 1 prefix intact for existing DLLs.
+    std::wstring xpPath;
+    unsigned xp[XpLength-XpEnabled]{};
+    std::wstring uiPath;
+    unsigned uiValues[UiStacked-UiEnabled+1]{};
+
+    void loadUtilities(const wchar_t* file) {
+        uiPath=file;
+        if (focusMode) *focusMode=GetPrivateProfileIntW(section(UiFocus),rows[UiFocus].key,1,file)!=0;
+        for (int i=UiEnabled;i<=UiStacked;++i) {
+            const auto& row=rows[i];
+            unsigned v=GetPrivateProfileIntW(section(i),row.key,row.initial,file);
+            uiValues[i-UiEnabled]=v<=row.high ? v : row.initial;
+        }
+    }
+    bool showUtilities() const {
+        return (*this)[UiEnabled] && ((*this)[UiHealth] || (*this)[UiEndurance] || (*this)[UiMana]);
+    }
+
+    unsigned* xpSetting(int i) {
+        if (i==XpLength) return xpLength;
+        if (i==XpMode) return xpMode;
+        return &xp[i-XpEnabled];
+    }
+
+    void loadExperience(const wchar_t* file) {
+        xpPath=file;
+        for (int i=XpEnabled;i<XpReset;++i) {
+            auto target=xpSetting(i);
+            if (!target) continue;
+            const auto& row=rows[i];
+            unsigned v=GetPrivateProfileIntW(section(i),row.key,row.initial,file);
+            *target=v>=row.low && v<=row.high ? v : row.initial;
+        }
+    }
+    bool showExperience() const {
+        return (*this)[XpEnabled] && ((*this)[XpBar] || (*this)[XpLevel] || (*this)[XpPoints] || (*this)[XpNumbers]);
+    }
 
     explicit Options(const wchar_t* ini,const Options* fallback=nullptr):path(ini),timePath(ini),fpsPath(ini) {
         auto code=GetPrivateProfileIntW(section(MapShortcut),rows[MapShortcut].key,VK_F7,ini);
@@ -171,6 +299,20 @@ struct Options {
         }
     }
 
+    void loadMapDisplay() const {
+        if (!mapDisplay) return;
+        for (int i=MapIconSize;i<=TrailLength;++i) {
+            const auto& row=rows[i];
+            unsigned v=GetPrivateProfileIntW(section(i),row.key,row.initial,path.c_str());
+            (*mapDisplay)[i]=std::clamp(v,row.low,row.high);
+        }
+    }
+    void loadFrameStyle() const {
+        if (!frameStyle) return;
+        const auto& row=rows[FrameStyle];
+        unsigned v=GetPrivateProfileIntW(section(FrameStyle),row.key,row.initial,path.c_str());
+        *frameStyle=v<=row.high ? v : row.initial;
+    }
     void loadMetrics() const {
         if (!metricFlags) return;
         *metricFlags=0;
@@ -184,16 +326,80 @@ struct Options {
         return fps->visible;
     }
     unsigned operator[](int i) const {
+        if (i>=MapIconSize) return mapDisplay ? (*mapDisplay)[i] : rows[i].initial;
+        if (i==FrameStyle) return frameStyle ? *frameStyle : 0;
+        if (i==UiFocus) return focusMode.value_or(0);
+        if (i==GoldenTrail) return trailConfig ? trailConfig->enabled : 0;
+        if (i>=LootActive) return lootConfig ? (*lootConfig)[i].load() : rows[i].initial;
+        if (i>=UiEnabled) return uiValues[i-UiEnabled];
+        if (i==XpReset) return 0;
+        if (i==XpLength) return xpLength ? *xpLength : rows[i].initial;
+        if (i==XpMode) return xpMode ? *xpMode : rows[i].initial;
+        if (i>=XpEnabled) return xp[i-XpEnabled];
         if (i==MapShortcut) return mapKey;
         if (i<Acceleration) return values[i];
         if (i>=ShowRAM) return metricFlags && (*metricFlags&metricBit(i));
         return fps ? fpsValue(i).load() : rows[i].initial;
     }
     bool framed(Category kind) const {
-        if (kind==Friendly || kind==Companion || kind==Hostile) return values[NpcFrame]!=0;
+        if (kind>=Npc && kind<Corpse) return values[NpcFrame]!=0;
         return isLoose(kind) && (values[ItemFrame]==2 || (values[ItemFrame]==1 && isPlant(kind)));
     }
     void change(int i,unsigned value) {
+        if (i==FrameStyle || i>=MapIconSize) {
+            unsigned* target=i==FrameStyle ? frameStyle : mapDisplay ? &(*mapDisplay)[i] : nullptr;
+            if (!target) return;
+            *target=std::clamp(value,rows[i].low,rows[i].high);
+            saveFailed=!WritePrivateProfileStringW(section(i),rows[i].key,std::to_wstring(*target).c_str(),path.c_str());
+            return;
+        }
+        if (i==UiFocus) {
+            if (!focusMode || uiPath.empty()) return;
+            *focusMode=value!=0;
+            saveFailed=!WritePrivateProfileStringW(section(i),rows[i].key,value ? L"1" : L"0",uiPath.c_str());
+            return;
+        }
+        if (i==GoldenTrail) {
+            if (!trailConfig) return;
+            trailConfig->enabled=value!=0;
+            saveFailed=!WritePrivateProfileStringW(section(i),rows[i].key,value ? L"1" : L"0",path.c_str());
+            return;
+        }
+        if (i>=LootActive) {
+            if (!lootConfig || (isShortcut(i) && !allowedShortcut(value))) return;
+            const auto& row=rows[i];
+            value=std::clamp(value,row.low,row.high);
+            (*lootConfig)[i]=value;
+            if (i!=LootActive)
+                saveFailed=!WritePrivateProfileStringW(section(i),row.key,std::to_wstring(value).c_str(),lootPath.c_str());
+            return;
+        }
+        if (i>=UiEnabled) {
+            if (uiPath.empty()) return;
+            const auto& row=rows[i];
+            value=std::min(value,row.high);
+            uiValues[i-UiEnabled]=value;
+            saveFailed=!WritePrivateProfileStringW(section(i),row.key,std::to_wstring(value).c_str(),uiPath.c_str());
+            return;
+        }
+        if (i>=XpEnabled) {
+            if (xpPath.empty()) return;
+            auto write=[&](int key,unsigned v) {
+                auto target=xpSetting(key);
+                if (!target) return;
+                *target=v;
+                if (!WritePrivateProfileStringW(section(key),rows[key].key,std::to_wstring(v).c_str(),xpPath.c_str()))
+                    saveFailed=true;
+            };
+            saveFailed=false;
+            if (i==XpReset) {
+                for (int key=XpCustom;key<=XpY;++key) write(key,rows[key].initial);
+            } else {
+                if ((i==XpX || i==XpY) && !(*this)[XpCustom]) write(XpCustom,1);
+                write(i,std::clamp(value,rows[i].low,rows[i].high));
+            }
+            return;
+        }
         if (i==MapShortcut && !allowedMapKey(value)) return;
         if (i>=Acceleration && i!=MapShortcut && !fps) return;
         if (i==Shortcut && !allowedShortcut(value)) return;
@@ -215,16 +421,30 @@ struct Options {
         change(i,unsigned(std::max(0,int((*this)[i])+direction*int(rows[i].step))));
     }
     std::wstring valueText(int i) const {
-        if (isShortcut(i)) return shortcutText((*this)[i]);
+        if (i==LootCaution) return (*this)[i]==2 ? tr(L"Gra + 10 m",L"Game + 10 m") : (*this)[i] ? tr(L"Gra",L"Game") : tr(L"Wył.",L"Off");
+        if (i==LootRange) {
+            unsigned dm=(*this)[i];
+            return std::to_wstring(dm/10)+(dm%10 ? tr(L",",L".")+std::to_wstring(dm%10) : L"")+L" m";
+        }
+        if (i==UiStacked) return (*this)[i] ? tr(L"Pionowy",L"Vertical") : tr(L"Poziomy",L"Horizontal");
+        if (i>=UiHealth && i<=UiMana)
+            return (*this)[i]==2 ? tr(L"Nad",L"Above") : (*this)[i] ? tr(L"W środku",L"Inside") : tr(L"Wył.",L"Off");
+        if (i==XpLength) return std::to_wstring((*this)[i])+L"%";
+        if (i==XpMode) return (*this)[i] ? tr(L"Od awansu",L"This level") : tr(L"Łącznie",L"Total");
+        if (i==XpX || i==XpY) return (*this)[XpCustom] ? std::to_wstring((*this)[i])+L"%" : L"Auto";
+        if (isShortcut(i)) return (*this)[i] ? shortcutText((*this)[i]) : tr(L"Przypisz skrót",L"Set hotkey");
         if (i==Rate) return rateText((*this)[i]);
         if (i==Range) return std::to_wstring(values[i]/100)+L" m";
-        if (i==Size) return std::to_wstring(values[i])+L" px";
+        if (i==Size || i==MapIconSize) return std::to_wstring((*this)[i])+L" px";
+        if (i==TrailSize) return std::to_wstring((*this)[i])+L"%";
+        if (i==TrailLength) return std::to_wstring((*this)[i])+L" m";
         if (i==Opacity) return std::to_wstring(values[i])+L"%";
-        if (i==ItemFrame) return values[i]==2 ? L"Wszystkie" : values[i] ? L"Rośliny" : L"Wył.";
-        if (i==AboveItem) return values[i] ? L"Nad" : L"Na obiekcie";
-        if (i==EnemyCenter) return values[i] ? L"Tułów" : L"Nad głową";
-        if (i==CameraSync) return values[i] ? L"Kamera" : L"Monitor";
-        return (*this)[i] ? L"Tak" : L"Nie";
+        if (i==FrameStyle) return (*this)[i]==2 ? tr(L"Narożniki",L"Corners") : (*this)[i] ? tr(L"Cienkie",L"Thin") : tr(L"Klasyczne",L"Classic");
+        if (i==ItemFrame) return values[i]==2 ? tr(L"Wszystkie",L"All") : values[i] ? tr(L"Rośliny",L"Plants") : tr(L"Wył.",L"Off");
+        if (i==AboveItem) return values[i] ? tr(L"Nad",L"Above") : tr(L"Na obiekcie",L"On item");
+        if (i==EnemyCenter) return values[i] ? tr(L"Tułów",L"Torso") : tr(L"Nad głową",L"Overhead");
+        if (i==CameraSync) return values[i] ? tr(L"Kamera",L"Camera") : tr(L"Monitor",L"Display");
+        return (*this)[i] ? tr(L"Tak",L"Yes") : tr(L"Nie",L"No");
     }
 };
 
@@ -249,9 +469,9 @@ struct Pages {
     }
 };
 
-enum Plugin { LocatorTab, MapTab, TimeTab, FpsTab, TabCount };
-inline constexpr const wchar_t* pluginNames[]{L"VobLocator",L"ItemMapa",L"Czas",L"FPS"};
-inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels,MapShortcut};
+enum Plugin { LocatorTab, MapTab, TimeTab, FpsTab, XpTab, UtilitiesTab, LootTab, TabCount };
+inline constexpr Localized pluginNames[]{L"VobLocator",{L"ItemMapa",L"ItemMap"},{L"Czas",L"Time"},L"FPS",L"XP",L"UI",L"Loot"};
+inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels,MapShortcut,GoldenTrail,TrailSize,TrailLength};
 
 struct SettingsLayout : Pages {
     static constexpr int x=24, width=468, minus=x+272, plus=x+422, button=32;
@@ -264,14 +484,27 @@ struct SettingsLayout : Pages {
     int gap,y,height,screenHeight;
     Plugin tab;
     int count() const {
+        if (tab==LootTab) return LootStatus-LootActive+1;
+        if (tab==UtilitiesTab) return UiStacked-UiEnabled+1+focusMode.has_value();
+        if (tab==XpTab) return XpLength-XpEnabled+1+(xpLength!=nullptr)+(xpMode!=nullptr);
         if (tab==FpsTab) return metricFlags ? ShowGPU-ShowFPS+1 : 1;
         if (tab==TimeTab) return ShowFPS-Acceleration;
-        if (tab==MapTab) return int(std::size(mapOptions));
-        return Acceleration;
+        if (tab==MapTab) return !trailConfig ? 5 : mapDisplay ? int(std::size(mapOptions)) : 6;
+        return Acceleration+(frameStyle!=nullptr);
     }
     int option(int slot) const {
+        if (tab==LocatorTab && frameStyle && slot>ItemFrame)
+            return slot==ItemFrame+1 ? FrameStyle : slot-1;
+        if (tab==LootTab) return LootActive+slot;
+        if (tab==UtilitiesTab) return slot==UiStacked-UiEnabled+1 ? UiFocus : UiEnabled+slot;
+        if (tab==XpTab) {
+            if (slot==count()-1) return XpReset;
+            if (!xpLength && slot==XpLength-XpEnabled) return XpMode;
+            return XpEnabled+slot;
+        }
         if (tab==FpsTab) return ShowFPS+slot;
         if (tab==TimeTab) return Acceleration+slot;
+        if (tab==MapTab && slot==1 && mapDisplay) return MapIconSize;
         return tab==MapTab ? mapOptions[slot] : slot;
     }
     explicit SettingsLayout(int screen=900,int selected=0,Plugin group=LocatorTab,
@@ -296,6 +529,13 @@ struct SettingsLayout : Pages {
     int rowAt(int px,int py) const {
         if (px<x+10 || px>=x+width-10 || py<top(start) || py>=top(end)) return -1;
         return start+(py-top(start))/gap;
+    }
+    static constexpr int languageLeft=x+126, languageWidth=40;
+    std::optional<LanguageMode> languageAt(int px,int py) const {
+        int dx=px-languageLeft;
+        if (py<y+12 || py>=y+40 || dx<0 || dx>=3*languageWidth || dx%languageWidth>=languageWidth-2)
+            return std::nullopt;
+        return LanguageMode(dx/languageWidth);
     }
     bool closeAt(int px,int py) const {
         return px>=plus && px<plus+button && py>=y+10 && py<y+42;
@@ -343,7 +583,7 @@ struct Controls {
     bool showMarkers=true;
     bool paused=false;
     const wchar_t* pauseLabel() const {
-        return paused ? L"Pauza" : L"Brak potwierdzenia pauzy";
+        return paused ? tr(L"Pauza",L"Paused") : tr(L"Brak potwierdzenia pauzy",L"Pause unconfirmed");
     }
     int selected=0, zoom=1, filter=Important;
     float panX=0,panY=0;
@@ -399,11 +639,14 @@ struct Controls {
     }
     void bindKey(Options& options,unsigned code) {
         if (!binding) return;
-        const bool mapBinding=tab==MapTab;
-        conflict=mapBinding ? !allowedMapKey(code) || (installed(TimeTab) && code==options[Shortcut])
-                            : !allowedShortcut(code) || (installed(MapTab) && code==mapKey(options));
+        int key=tab==MapTab ? MapShortcut : tab==LootTab ? settings.option(selected) : Shortcut;
+        conflict=!isShortcut(key) || !(key==MapShortcut ? allowedMapKey(code) : allowedShortcut(code)) ||
+            (key!=Shortcut && installed(TimeTab) && code==options[Shortcut]) ||
+            (key!=MapShortcut && installed(MapTab) && code==mapKey(options)) ||
+            (installed(LootTab) && ((key!=LootToggle && code==options[LootToggle]) ||
+                                    (key!=LootOnce && code==options[LootOnce])));
         if (conflict) return;
-        current(options).change(mapBinding ? MapShortcut : Shortcut,code);
+        current(options).change(key,code);
         held[code&255]=true;
         binding=false;
     }
@@ -423,6 +666,11 @@ struct Controls {
     void settingsClick(Options& base,int x,int y) {
         auto& options=current(base);
         binding=conflict=false;
+        languageMenu.saveFailed=false;
+        if (auto mode=settings.languageAt(x,y)) {
+            languageMenu.requested=mode;
+            return;
+        }
         int group=settings.tabAt(x,y);
         if (group>=0) {
             selectTab(Plugin(group));
@@ -459,7 +707,7 @@ struct Controls {
         wheel+=delta;
         int ticks=wheel/WHEEL_DELTA;
         wheel%=WHEEL_DELTA;
-        if (ticks) options.adjust(settings.option(i),ticks);
+        if (ticks && settings.option(i)!=XpReset) options.adjust(settings.option(i),ticks);
     }
     MapPoint center() const {
         float margin=.5f/zoom;
@@ -562,7 +810,12 @@ struct Controls {
             int n=settings.count();
             selected=(selected+side+n)%n;
             int i=settings.option(selected);
-            if (pressed(VK_RETURN,playing) && (i==MapShortcut || (i==Shortcut && options.fps))) {
+            bool enter=pressed(VK_RETURN,playing);
+            if (enter && i==XpReset) {
+                options.change(i,0);
+                return true;
+            }
+            if (enter && isShortcut(i) && (i!=Shortcut || options.fps)) {
                 binding=true;
                 conflict=false;
                 return true;

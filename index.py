@@ -17,7 +17,8 @@ class Pak:
             header = f.read(48)
             if header[4:8] != b'G3V0':
                 raise ValueError(path)
-            f.seek(struct.unpack_from('<Q', header, 24)[0])
+            directory = struct.unpack_from('<Q', header, 24)[0]
+            f.seek(directory)
             data = f.read()
         # Paths in the CP 1.75 directory have a length prefix and a 32-byte file descriptor.
         for match in re.finditer(rb'[a-zA-Z0-9_][a-zA-Z0-9_/ .{}-]+\.[a-zA-Z_0-9]+\0', data):
@@ -25,6 +26,9 @@ class Pak:
             if i < 36 or struct.unpack_from('<I', data, i-4)[0] != len(match[0])-1:
                 continue
             offset, length, size, _, codec = struct.unpack_from('<QQQII', data, i-36)
+            # The source path may repeat the file name without a second descriptor.
+            if offset < 48 or offset+length > directory or codec not in (0, 2) or (not codec and length != size):
+                continue
             self.files[match[0][:-1].decode().lower().split('/')[-1]] = offset, length, size, codec
 
     def read(self, key):

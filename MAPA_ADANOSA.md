@@ -15,22 +15,24 @@ Dla innej instalacji zmień ścieżkę w pierwszym poleceniu i podaj plik EXE ja
 
 | Element | Plik lub punkt wejścia | Co sprawdzić |
 |---|---|---|
-| Katalog instalacji | Folder z `adanos.exe` | Tutaj trafiają Core, ReShade, INI oraz indeks. Poszczególne DLL są w `AdanosPlugins`. Każde repo ma własny `build`. |
+| Katalog instalacji | Folder z `adanos.exe` | Tutaj trafiają Core, ReShade oraz INI. Poszczególne DLL są w `AdanosPlugins`. Każde repo ma własny `build`. |
 | Ładowanie | `adanos.exe` → `dxgi.dll` → `AdanosCore.addon64` → DLL | [Instalacja](README.md). ReShade 6.9.1 x64 z pełną obsługą dodatków, API 21. |
 | Rejestracja | `ReShade.log` | Szukaj nazwy pliku, `Registered add-on`, błędów i ewentualnego natychmiastowego wyrejestrowania. Wpis rejestracji poprzedza kontrolę EXE. |
 | Zgodność | [AddonHost.h](AddonHost.h), [Version.h](Version.h), [Modules.h](Modules.h) | `AdanosPlugins.log` pokazuje wynik kontroli EXE i osobny wpis dla każdej znalezionej DLL. Porównaj numer API, rozmiar struktury, rolę i profil silnika. |
 | VobLocator i ItemMap | [Runtime.h](Runtime.h), [Addon.cpp](Addon.cpp) | Wątek HUD, odczyt świata i pauza należą do Core. Rysowanie jest w `Adanos-VobLocator/VobLocator.h` i `Adanos-ItemMap/ItemMap.h`. |
-| FPS i tempo | [Modules.h](Modules.h) → `Adanos-FPS/Plugin.cpp` i `Adanos-TimeMultiplier/Plugin.cpp` | Zdarzenie `finish_present` o numerze 100. Licznik mierzy czas rzeczywisty. Mnożnik korzysta z zegara symulacji. Każda funkcja jest opcjonalna. |
+| Obraz HUD i OBS od 0.1.10 | [Hud.h](sdk/Hud.h) → [HudSurface.h](sdk/HudSurface.h) → [Addon.cpp](Addon.cpp) → [GpuHud.h](GpuHud.h) | GDI+ tworzy obraz BGRA z premnożoną alfą. ReShade wywołuje `present` przed DXGI Present. Sprawdź HWND, format bufora, kolejkę D3D12, sygnały zakończenia i `destroy_swapchain` po zmianie rozdzielczości. FPS 0.1.2 udostępnia tekst przez `GetAdanosFpsTextV1`. |
+| FPS i tempo | [Modules.h](Modules.h) → `Adanos-FPS/Plugin.cpp` i `Adanos-TimeMultiplier/Plugin.cpp` | FPS korzysta z `finish_present` (100). Od Core 0.1.12 mnożnik ma dodatkowo `finish_execute_command_list` (101) na wątku okna gry. |
 | Wspólne menu | [Controls.h](sdk/Controls.h), [Panels.h](sdk/Panels.h), [Hud.h](sdk/Hud.h) | F6 używa maski zarejestrowanych modułów. Sprawdź [interfejs SDK](sdk/Plugin.h), nawigację po brakujących kartach oraz osobne pliki INI. |
-| Zasoby świata | [index.py](index.py) → `VobLocator.dat` → [Scenery.h](sdk/Scenery.h), [Atlas.h](sdk/Atlas.h) | F7, teren, nazwy, ikony, osłony. Aktualizacja danych G3 wymaga kontroli indeksu nawet przy tym samym EXE. |
+| Zasoby Locatora od 0.1.8 | [G3Archive.h](G3Archive.h) → [LocatorData.h](LocatorData.h), [LocatorWorld.h](LocatorWorld.h) → [Scenery.h](sdk/Scenery.h), [Atlas.h](sdk/Atlas.h) | Sprawdź G3V0, GENOMFLE, szablony v62, pola v30, warstwy modów i DDS. Po starcie porównaj wpis `VobLocator \| Data` w logu. Przy zmianach świata sprawdź początek układu współrzędnych, pulpity i ściany. |
+| Zasoby mapy od 0.1.9 | [LocatorData.h](LocatorData.h), [LocatorWorld.h](LocatorWorld.h), [MapTerrain.h](MapTerrain.h) i [Runtime.h](Runtime.h) | Przy zainstalowanej mapie sprawdź wpis `ItemMap \| Data`. Obraz `g3_map_world` i dane obiektów pochodzą z archiwów gry. Po PPM na wolnym miejscu Core odczytuje wysokość z trójkątów `_landscape_cell_*.xnvmsh` w `_compiledMesh`. Sprawdź początek układu współrzędnych i kierunek normalnych. |
 
 [AdanosProfile.h](sdk/AdanosProfile.h) zawiera identyfikator EXE i przesunięcia. Inny rozmiar, inny SHA-256 lub błąd odczytu blokuje ładowanie wtyczek. Limit odczytu wynosi 128 MiB. Zmiana profilu wymaga przebudowania wszystkich DLL z nowym SDK.
 
 ## Jak odczytać mapę funkcji
 
-[functions.tsv](functions.tsv) zawiera **44 funkcje** z grupą, nazwą, RVA, sumą zakresu kodu i pełnym symbolem COFF. Kolumny można filtrować w edytorze arkuszy. Dla tej kompilacji baza obrazu w REA wynosi `0x140000000`. Przykład dla zegara to `0x140000000 + 0x412c90 = 0x140412c90`. RVA jest przesunięciem względem obrazu EXE. Pola `App+…` poniżej są przesunięciami w obiekcie w pamięci. Wtyczki nie wywołują funkcji po tych RVA.
+[functions.tsv](functions.tsv) zawiera **57 funkcji** z grupą, nazwą, RVA, sumą zakresu kodu i pełnym symbolem COFF. Kolumny można filtrować w edytorze arkuszy. Dla tej kompilacji baza obrazu w REA wynosi `0x140000000`. Przykład dla zegara to `0x140000000 + 0x412c90 = 0x140412c90`. RVA jest przesunięciem względem obrazu EXE. Pola `App+…` poniżej są przesunięciami w obiekcie w pamięci. Wtyczki nie wywołują funkcji po tych RVA.
 
-[compare_adanos.py](compare_adanos.py) szuka pełnych nazw COFF i porównuje zakresy opisane przez katalog wyjątków PE x64. W bazie 35 funkcji ma taki zakres. Dla 6 znamy tylko adres symbolu. Zakres może obejmować część procedury. Przesunięcie wywołania względnego też potrafi zmienić bajty. Nawet przy 41 zgodnych nazwach nowy EXE wymaga przeglądu struktur.
+[compare_adanos.py](compare_adanos.py) szuka pełnych nazw COFF i porównuje zakresy opisane przez katalog wyjątków PE x64. W bazie 48 funkcji ma taki zakres. Dla 9 znamy tylko adres symbolu. Zakres może obejmować część procedury. Przesunięcie wywołania względnego też potrafi zmienić bajty. Nawet przy zgodności nazw nowy EXE wymaga przeglądu struktur.
 
 | Wynik | Dalsza czynność |
 |---|---|
@@ -58,17 +60,71 @@ Wszystkie liczby z prefiksem `0x` są szesnastkowe. Pełne układy struktur oraz
 
 ### Mnożnik czasu wymaga osobnego sprawdzenia
 
+W 1.3.1 `Dx12Renderer::present` wybiera między dwiema ścieżkami prezentacji. W przypadku generowania klatek sprawdź, czy zdarzenie 100 nadal trafia na wątek okna gry. Po 45 ms bez takiego zdarzenia Core może zaktualizować mnożnik po wysłaniu listy poleceń przez `Dx12Renderer::Impl::submitFrame`. Zdarzenia z obcych wątków nie zmieniają mnożnika. Odstęp między aktualizacjami wynosi co najmniej 4 ms. Podstawą obliczeń pozostaje czas rzeczywisty. Dodatkowe zdarzenia nie zwiększają wyniku FPS.
+
+Do sprawdzenia w grze pozostają FSR ×2, powrót do zwykłego renderowania, przełączenie tempa klawiszem i przez F6. W `AdanosPlugins.log` wpis `TimeMultiplier | submit | x2` oznacza wybranie ścieżki zapasowej i zgłoszenie mnożnika ×2 przez moduł. Faktyczne tempo potwierdź przez pomiar czasu tego samego ruchu w grze.
+
 1. Zweryfikuj `App+0xfc0` → symulacja, `simulation+0x107f8` → uchwyt wątku oraz `simulation+0x10800` → zegar.
 2. Porównaj implementacje blokady `__libcpp_mutex_trylock 754d30` oraz `__libcpp_mutex_unlock 754d50`. W tym wydaniu korzystają z SRW przy `clock+0x9d8`.
 3. Sprawdź, czy początek zegara pod `+0x1248` nadal oznacza 64-bitową liczbę nanosekund. Zweryfikuj pauzę `+0x1250`, stop `+0x1268` i sposób obliczania celu symulacji po wznowieniu. Kontrola tempa pomija przerwy powyżej 100 ms.
 4. Jeżeli nie ma potwierdzenia tych zależności, pozostaw nową kompilację poza profilem. Nie przenoś samej sumy SHA-256. Komendy zmiany długości doby i biegu bohatera mają inny zakres.
+
+## ExperienceBar od Core 0.1.4
+
+Analiza statyczna wersji 1.3.1 i test sztucznego stanu wskazują na `*(App + 0x2F38) + 0x5E8` jako początek PlayerProgress. Zweryfikuj w `App::heroStats` i `heroSheet` trzy liczby int32 pod +0 (łączne XP), +8 (poziom L) i +12 (dostępne PN). Porównaj zapis w `giveExperience` i odjęcie kosztu nauki w `endTeachInfo`. W `nextLevelExperience` sprawdź ręcznie próg 250 × (L + 1) × (L + 2). Brak zakresu COFF dla tej funkcji uniemożliwia wykrycie zmiany wzoru wyłącznie przez skrót.
+
+[Reader.h](sdk/Reader.h) sprawdza właściciela i stan świata podczas odczytu. [Runtime.h](Runtime.h) próbkuje XP co 125 ms lub co 75 ms z paskami bohatera lub co 25 ms z HP celu, również bez kamery. [Hud.h](sdk/Hud.h) odświeża prostokąt osobno od ikon. Wtyczka liczy progi i rysuje pasek. Domyślne położenie wynika z wymiarów okna, ze skalą wzorowaną na `interfaceScale`. Po zmianach HUD sprawdź `buildHudStatus` i `quickslotBar`. Test w grze obejmuje porównanie z kartą bohatera, awans, naukę, zmianę zapisu, Y, F6, F7 i zmianę skali.
+
+## AutoQuickLoot od Core 0.1.11
+
+Od Core 0.1.13 mechanizm w Modules.h obsługuje AutoQuickLoot i TimeMultiplier w finish_present, a po 45 ms bez prezentacji na wątku gry także w finish_execute_command_list. Tylko wątek okna może wywołać moduł. Dodatkowe wywołania w ciągu 4 ms są scalane. Automat ma własny odstęp 500 ms. AdanosPlugins.log zapisuje zmianę stanu, źródło wywołania i wynik również przy wyłączonym komunikacie. Odczyt i interakcja muszą odbywać się na wątku właściciela aktywnego okna z potwierdzonym App. Przed aktualizacją sprawdź grupę Loot w `functions.tsv` razem z grupami Obiekty, NPC i Ciala.
+
+| Obszar | Co sprawdzić w kolejnej kompilacji |
+|---|---|
+| Stan bohatera | `App+1458h` wskazuje na opublikowany stan. `publishHero` ustawia przemianę +23Ch, ID +240h, obserwację +244h i walkę +260h. Ręce to napis libc++ pod App+1540h. Sprawdź też blokady +1288h, +12C8h i +12E8h oraz menu i życie. |
+| Widoczność | `focusSight` przyjmuje dwa Vec3 w metrach i 21 bajtów opcjonalnego EntityId. Wymaga działającej fizyki pod App+FE8h. |
+| Przedmioty | `quickLootObject` przyjmuje adres pary indeksu i odległości. `use` kieruje żądanie do reguł gry. Sprawdź usunięcie ze świata +2Ch, stos i reakcję NPC. |
+| Ciała | `collectFocusCharacters` bada pozę +B2h i przekazuje +DAh do `bodyInventory`. Sprawdź limit ID pod Simulation+8138h, strony pod +130h po 256 wpisów o rozmiarze 128h, nazwę +8 i argumenty `quickLootBody`. |
+| Świadkowie | `perceivesTake` ustala, czy NPC dostrzega podnoszenie. `mindsTheft` ocenia dodatkowo konkretną sytuację. Lista pod +248h służy m.in. do oceny skrzyń. Moduł wykorzystuje sygnał +244h i wyjątek typu 17. |
+
+**Korekta AutoQuickLoot 0.1.1 na 1.3.1 (1e5bb572).** Wersję potwierdzono przez REA (ev_f89ce34c9de2), instrukcje przez Capstone. GameSimulation::heroKnockedOut przy 0x3EE6C0 oczekuje miejsca na wynik w RCX i obiektu w RDX. Wywołujący przy 0x133934 sprawdza flagę obecności pod +8. Dawna deklaracja bool(simulation) była błędna. Zarówno ten akcesor, jak i heroDead przy 0x3ED850 wywołują __libcpp_thread_isnull dla simulation+0x107F8 i mogą rzucić wyjątek przy pracującym wątku symulacji. Moduł nie wywołuje już tych akcesorów. Sprawdza zachowawczo bajty +0x944 i +0xA6B pod stanem wskazanym przez simulation+0x10600 oraz weryfikuje powtórnie wskaźnik stanu. Brak spójnego odczytu blokuje zbieranie. Przy aktualizacji silnika zweryfikować ponownie oba pola i warunki w grze. Poprzedni log potwierdził załadowanie DLL, nie pozwala ustalić dokładnej przyczyny pojedynczej pominiętej próby.
+
+Próby w grze obejmują pojedynczy przedmiot, ciało przed i po opróżnieniu, widok przez ścianę, NPC przy cudzej rzeczy, walkę, przemianę, okna F6/F7 i zmianę zapisu.
+
+## HP wskazanej postaci od Core 0.1.16 i UIUtilities 0.1.1
+
+W Adanosie 1.3.1 (1e5bb572) x64 `App::fillFocus` (RVA 0xDB0D0) korzysta z ID pod `App+0x1B20` i flagi obecności pod `+0x1B24`. `GameSimulation::publishCharacters` (RVA 0x40CD60) oblicza proporcję na podstawie pól aktora. Wektor zaczyna się pod `simulation+0x10278`, element ma 0x950 bajtów. Maksymalne HP jest pod `+0x700`, a bieżące pod `+0x710` (int32). Pod Ardeą dla Gorna (ID 1421) odczytano 1000/1000 i 993/1000. Flaga `active` była początkowo zerowa mimo wskazania postaci. Odczyt uwzględnia śmierć, ponownie sprawdza tablicę i ID celu.
+
+`Interface::buildHudStatus` (RVA 0x574B90) używa slotu `Focus`. `IDC_VIEW_BAR_FOCUS_2` ma zakotwiczenie 4 u góry pośrodku i prostokąt 411,10,612,28 w gui.mod lub 411,10,612,29 w gui.pak. Przyjęty środek dla 1024×768 to (511,5 / 19,25). Testy offline sprawdzają pojawienie się i wyczyszczenie pikseli. Ostateczne dopasowanie do natywnego HUD wymaga oceny w grze, zwłaszcza przy zmienionej skali.
+
+## UIUtilities i przesuwanie pasków od Core 0.1.7
+
+**Dane liczbowe.** REA potwierdziła plik 1.3.1 x64 zgodny z profilem (`ev_f89ce34c9de28c2fb09d97ebe88cf5f20fbbe5a13f82a6dc44b82e113659493f`). Analiza symboli COFF i instrukcji Capstone w `App::fillHudState` (RVA 0x0DAC50) pokazuje trzy pary int32 odczytywane od App+0x15B0. Kolejno są to HP +0x15B0/+0x15B4, wytrzymałość +0x15B8/+0x15BC i mana +0x15C0/+0x15C4. Każda para zawiera stan i maksimum. Ułamki trafiają do InterfaceState+0x14, +0x1C i +0x24. Przy App+0xB54 równym 1 silnik może użyć innych proporcji wizualnych z +0xB48…+0xB50. Wtyczka zawsze pokazuje liczby bohatera. Sprawdzić na żywo przy obrażeniach, biegu, czarach i zmianie maksymalnych wartości.
+
+**Położenie.** `Interface::buildVitals` (0x574670) odszukuje Health, Endurance i Mana. `Frame::slot` (0x57E850) pobiera zakotwiczenie i prostokąt, `ui::place` (0x567F10) przelicza współrzędne, a `Painter::bar` (0x57E9F0) rysuje pasek. Źródłem obu zbadanych układów są okna IDC_VIEW_BAR_*_2 w pliku G3.gui.res. Dla skali odniesienia 1024×768 poniższa tabela podaje wartości GUI.Window.Placement.
+
+| Archiwum | GUI.Window.Anchor | Health | Endurance | Mana |
+|---|---|---|---|---|
+| gui.mod | 8, dół i środek | 16,742,217,760 | 412,742,613,760 | 807,742,1008,760 |
+| gui.pak | 10, dół i prawa | 807,688,1008,707 | 807,708,1008,727 | 807,728,1008,747 |
+
+Współrzędne pochodzą z odczytu lokalnych archiwów przez klasę Pak. Przeliczenie współrzędnych etykiet pasuje do zrzutów 2560×1440. Wymaga potwierdzenia w innych skalach i z ustawieniami szerokości HUD.
+
+**Możliwość przesuwania oryginałów.** Najprostszy wariant do zbadania to generator osobnego archiwum z lokalnej, obowiązującej wersji G3.gui.res. Zmienić wyłącznie GUI.Window.Placement oraz ewentualnie GUI.Window.Anchor trzech okien, zsynchronizować współrzędne napisów i sprawdzić priorytet archiwów po restarcie. Wspólny katalog Data wpływa też na klasyczne G3. Gotowa kopia całego zasobu może zasłonić zmiany innych modów. Dla zmian w czasie rzeczywistym trzeba dodatkowo ustalić właściciela aktywnych zasobów UI, moment ich odświeżenia i właściwy wątek. W wersji 0.1.0 zmieniane są wyłącznie napisy. Nie wprowadzono żadnej zmiany w archiwach gry.
 
 ## Procedura wydania
 
 1. Zachowaj obecną mapę i odczytaj wynik porównania. Na nowym pliku kod zakończenia 1 oznacza, że nie został dopuszczony albo istnieją różnice. Raport nie odblokowuje wtyczek.
 2. Porównaj procedury w REA z poprzednimi zapisami analiz interakcji, świata i symulacji. Dla okna i pauzy zweryfikuj zachowanie na nowej wersji. Adresy tabeli pochodzą z symboli lokalnego EXE i analiz REA.
 3. Po potwierdzeniu pól popraw profil, struktury i odpowiednie testy. Do utworzenia propozycji nowej tabeli użyj `python -B compare_adanos.py ścieżka_do_exe --export nowa.tsv`. Eksport wymaga jednoznacznego dopasowania każdej nazwy i wolnej nazwy pliku. Zmiany nazw opracuj w REA. Po przeglądzie zaktualizuj `functions.tsv` i tę mapę.
-4. Uruchom `python -B -m unittest -v test_compare_adanos`, `.\build.ps1` i `.\integration.ps1 -GameRoot 'D:\Gry\Gothic 3'`. Test mapy używa lokalnego indeksu. Po zmianie danych odśwież go przez `Prepare-Index.cmd`.
+4. Uruchom `python -B -m unittest -v test_compare_adanos`, `.\build.ps1` i `.\integration.ps1 -GameRoot 'D:\Gry\Gothic 3'`. Testy odczytują archiwa z instalacji. Sprawdź osobno widok z obrazem mapy i z siatką.
 5. Przy zamkniętej grze zaktualizuj Core i wtyczki. Po wejściu do gry sprawdź oba logi oraz próby z tabeli. Zachowaj informację, które wyniki pochodzą z testów poza grą.
 
 Generator dopisków reputacji pracuje na archiwach danych G3 poza procesem Adanosa. Ma własne sprawdzanie układu archiwów i nie używa profilu pamięci silnika.
+
+## Złoty ślad od Core 0.1.14 i ItemMap 0.1.4
+
+- Moduł ItemMap udostępnia opcjonalny eksport GetAdanosTrailV1. Modules.h pobiera go przy ładowaniu mapy i zatrzymuje wątek przez clear(true) przed FreeLibrary. Bez eksportu Core ukrywa przełącznik. Układ PluginV1 pozostaje bez zmian.
+- Runtime.h przekazuje kopie pozycji gracza i celu przy aktualizacji postaci. MapTerrain.h ustala wysokość pinezki na pustej mapie. Po zmianie silnika sprawdź także menuState, player, jednostki świata i projekcję Camera.
+- Navigation.h korzysta z lokalnego G3NAVMSH v5 i Detour 1.6.0 z DT_POLYREF64. Po zmianie formatu lub profilu postaci porównaj nagłówki i sekcje kafla. Uruchom `.\build.ps1 -GameRoot` z katalogiem zawierającym adanos.exe w repozytorium ItemMap. Następnie uruchom integration.ps1 w Core z katalogiem nadrzędnym Gothic 3 jako GameRoot.
+- W grze sprawdź zakręt przy murze, cel na innym piętrze, zmianę celu podczas marszu, przełączenie F6, wczytanie zapisu i zamknięcie gry z aktywnym śladem.

@@ -15,14 +15,29 @@ try {
     $flags+='/MD',"/I$PSScriptRoot"
     $libs+='crypt32.lib','dwmapi.lib'
     if ($Name -eq 'AdanosCore') {
+        & "$Root\Build-Zlib.ps1"
+        & "$Root\Build-ReShade.ps1"
+        $flags+='/Ireshade-6.9.1\include'
+        $libs+='d3d12.lib','d3dcompiler.lib','dxgi.lib'
+        $flags+='/Izlib-1.4'
+        $libs+='zlib-1.4\inflate.lib'
         & cl @flags /LD ..\Addon.cpp /Fe:AdanosCore.addon64 @libs
         if ($LASTEXITCODE) {throw 'Core build failed'}
         & cl @flags ..\AddonTests.cpp /Fe:AddonTests.exe @libs
         if ($LASTEXITCODE) {throw 'Core tests build failed'}
         & .\AddonTests.exe
         if ($LASTEXITCODE) {throw 'Core tests failed'}
+        & cl @flags ..\GpuTests.cpp /Fe:GpuTests.exe @libs
+        if ($LASTEXITCODE) {throw 'D3D12 tests build failed'}
+        & .\GpuTests.exe
+        if ($LASTEXITCODE) {throw 'D3D12 tests failed'}
     } else {
-        & cl @flags /LD ..\Plugin.cpp "/Fe:$Name.dll" @libs
+        if ($Name -eq 'ItemMap' -and (Test-Path -LiteralPath "$Root\Build-Detour.ps1")) {
+            & "$Root\Build-Detour.ps1"
+            $flags+='/DDT_POLYREF64','/Irecastnavigation-1.6.0\Detour\Include'
+            $libs+='detour64.lib'
+        }
+        & cl @flags /DADANOS_PLUGIN /LD ..\Plugin.cpp "/Fe:$Name.dll" @libs
         if ($LASTEXITCODE) {throw "$Name build failed"}
     }
 } finally { Pop-Location }

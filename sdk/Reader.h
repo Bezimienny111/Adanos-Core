@@ -1,6 +1,8 @@
 #pragma once
+#include "Language.h"
 
 #include <windows.h>
+#include <array>
 #include "Scenery.h"
 #include "AdanosProfile.h"
 #include <chrono>
@@ -44,27 +46,39 @@ struct Marker {
 
     std::wstring title(const Scenery& scene) const {
         if (category==Bookstand) {
-            if (name.find("alchemy")!=name.npos) return L"Pulpit alchemii";
-            if (name.find("smith")!=name.npos) return L"Pulpit kowalstwa";
+            if (name.find("alchemy")!=name.npos) return tr(L"Pulpit alchemii",L"Alchemy lectern");
+            if (name.find("smith")!=name.npos) return tr(L"Pulpit kowalstwa",L"Smithing lectern");
             if (name.find("ancientwisdom")!=name.npos)
-                return name.find("stoneplate")!=name.npos ? L"Kamienna tablica pradawnej wiedzy" :
-                    L"Pulpit pradawnej wiedzy";
+                return name.find("stoneplate")!=name.npos ? tr(L"Kamienna tablica pradawnej wiedzy",L"Ancient knowledge tablet") :
+                    tr(L"Pulpit pradawnej wiedzy",L"Ancient knowledge lectern");
         }
         if (auto it=scene.labels.find(name);it!=scene.labels.end()) return it->second;
-        if (category==HeavyChest) return L"Ciężka skrzynia";
-        if (category==OldChest) return L"Stara skrzynia";
-        if (category==RichChest) return L"Bogaty kufer";
-        if (isChest(category)) return L"Kufer";
-        if (category==Egg) return L"Smocze jajo";
-        if (category==Boulder) return L"Kamienne koło";
-        if (category==Bookstand) return icon=="it_stoneplate" ? L"Kamienna tablica" : L"Pulpit";
+        if (category==HeavyChest) return tr(L"Ciężka skrzynia",L"Heavy chest");
+        if (category==OldChest) return tr(L"Stara skrzynia",L"Old chest");
+        if (category==RichChest) return tr(L"Bogaty kufer",L"Large chest");
+        if (isChest(category)) return tr(L"Kufer",L"Chest");
+        if (category==Egg) return tr(L"Smocze jajo",L"Dragon egg");
+        if (category==Boulder) return tr(L"Kamienne koło",L"Millstone");
+        if (category==Bookstand) return icon=="it_stoneplate" ? tr(L"Kamienna tablica",L"Stone tablet") : tr(L"Pulpit",L"Lectern");
         if (auto it=scene.labels.find(icon);it!=scene.labels.end()) return it->second;
         std::string_view raw=name.empty() ? icon : name;
         if (raw.starts_with("it_")) raw.remove_prefix(3);
-        if (raw.empty() || raw.starts_with('@')) return L"Przedmiot";
+        if (raw.empty() || raw.starts_with('@')) return tr(L"Przedmiot",L"Item");
         std::wstring value(raw.begin(),raw.end());
         std::replace(value.begin(),value.end(),L'_',L' ');
         return value;
+    }
+    std::wstring mapTitle(const Scenery& scene) const {
+        auto label=title(scene);
+        if (lock==KeyChest) label+=tr(L" (klucz)",L" (key)");
+        if (lock>=LockI && lock<=LockIII) {
+            label+=tr(L" (zamek ",L" (lock ");
+            label+=std::wstring(int(lock)-int(LockI)+1,L'I');
+            label+=keyAlternative ? tr(L" lub klucz)",L" or key)") : L")";
+        }
+        if (empty && isChest(category)) label+=tr(L" (bez łupu)",L" (empty)");
+        if (used) label+=tr(L" (użyte)",L" (used)");
+        return label;
     }
 };
 struct Addresses { uintptr_t view{}, objects{}, actors{}, app{}; };
@@ -77,6 +91,27 @@ struct MenuState {
     bool sameWorld(const MenuState& other) const {
         return app && app==other.app && simulation==other.simulation && menu==other.menu;
     }
+};
+
+struct HeroProgress {
+    int32_t xp,level,points;
+    bool operator==(const HeroProgress&) const=default;
+};
+
+struct Vital {
+    int32_t current,maximum;
+    bool valid() const { return maximum>0 && current>=0; }
+    bool operator==(const Vital&) const=default;
+};
+using HeroVitals=std::array<Vital,3>; // Health, Endurance, Mana in App::fillHudState.
+static_assert(sizeof(HeroVitals)==24);
+
+struct HudValues {
+    std::optional<HeroProgress> progress;
+    std::optional<HeroVitals> vitals;
+    std::optional<Vital> focus;
+    bool operator==(const HudValues&) const=default;
+    explicit operator bool() const { return progress || vitals || focus; }
 };
 
 class Reader {
@@ -93,6 +128,7 @@ class Reader {
     ViewCache cache;
     ULONGLONG nextActors{};
 
+public:
     bool read(uintptr_t p, void* dest, size_t bytes) const {
         SIZE_T got{};
         return ReadProcessMemory(process, reinterpret_cast<const void*>(p), dest, bytes, &got) && got==bytes;
@@ -100,20 +136,22 @@ class Reader {
     template<class T> bool get(uintptr_t p, T& value) const {
         return read(p, &value, sizeof(value));
     }
-    std::string name(const Object& obj) const {
-        if (!(obj.name[0]&1)) {
-            if (obj.name[0]>44) return {};
-            return {reinterpret_cast<const char*>(obj.name+1), size_t(obj.name[0]/2)};
+    std::string name(const Object& obj) const { return engineString(obj.name); }
+    std::string engineString(const uint8_t (&bytes)[24]) const {
+        if (!(bytes[0]&1)) {
+            if (bytes[0]>44) return {};
+            return {reinterpret_cast<const char*>(bytes+1), size_t(bytes[0]/2)};
         }
         size_t length;
         uintptr_t text;
-        std::memcpy(&length, obj.name+8, 8);
-        std::memcpy(&text, obj.name+16, 8);
+        std::memcpy(&length, bytes+8, 8);
+        std::memcpy(&text, bytes+16, 8);
         if (!length || length>128) return {};
         std::string result(length, '\0');
         if (!read(text,result.data(),length)) return {};
         return result;
     }
+private:
     bool actorTable(Array a) const {
         if (!a.valid(sizeof(Actor)) || a.end-a.begin<1000*sizeof(Actor)) return false;
         Actor sample[3];
@@ -186,6 +224,9 @@ public:
     uint64_t itemRevision{};
     std::vector<Vec3> blockers;
     std::optional<Vec3> player;
+    // Kept outside Marker so existing ItemMap and Locator DLLs keep their stride.
+    struct PoseRef { uint32_t slot,id; bool dead,center; };
+    std::vector<PoseRef> personPoses;
     explicit Reader(HANDLE h):process(h) {}
 
     // Adanos 1.3.1 windowProc stores App in GWLP_USERDATA. Cross-check the
@@ -204,6 +245,51 @@ public:
         address.app=app;
         address.objects=world;
         return true;
+    }
+
+    std::optional<HeroProgress> readProgress(uintptr_t app) const {
+        uintptr_t owner{},check{};
+        int32_t fields[4]{};
+        if (app<=65536 || !get(app+profile::app::progressOwner,owner) || owner<=65536 ||
+            owner>UINTPTR_MAX-profile::progress::data-sizeof(fields) ||
+            !get(owner+profile::progress::data,fields) ||
+            !get(app+profile::app::progressOwner,check) || check!=owner) return {};
+        return HeroProgress{fields[0],fields[2],fields[3]};
+    }
+
+    // App::fillFocus uses an optional actor id, separate from the combat lock.
+    std::optional<Vital> focusHealth(uintptr_t app,uintptr_t simulation) const {
+        struct Target { uint32_t id; uint8_t present; };
+        Target target{},after{};
+        Array entries{},check{};
+        const auto focusAddress=app+profile::app::focusNpc;
+        const auto table=simulation+profile::simulation::actors;
+        if (!get(focusAddress,target) || target.present!=1 || !target.id ||
+            !get(table,entries) || !entries.valid(sizeof(Actor)) ||
+            target.id>=(entries.end-entries.begin)/sizeof(Actor)) return {};
+        const auto actor=entries.begin+target.id*sizeof(Actor);
+        uintptr_t state{};
+        uint8_t dead{};
+        int32_t points[5]{};
+        static_assert(profile::npc::health==profile::npc::maxHealth+4*sizeof(int32_t));
+        if (!get(actor,state) || state<=65536 ||
+            !get(state+profile::npc::dead,dead) || dead || !get(actor+profile::npc::maxHealth,points) ||
+            points[0]<=0 || points[4]<=0 || !get(table,check) || check.begin!=entries.begin ||
+            check.end!=entries.end || !get(focusAddress,after) || after.present!=1 || after.id!=target.id) return {};
+        return Vital{points[4],points[0]};
+    }
+
+    HudValues hudValues(HWND game,bool xp,bool vitals,bool focus=false) {
+        const auto state=menuState(game);
+        if (!state.canToggle || state.paused || state.page!=0) return {};
+        HudValues values;
+        if (xp) values.progress=readProgress(state.app);
+        if (focus) values.focus=focusHealth(state.app,state.simulation);
+        HeroVitals bars{};
+        if (vitals && get(state.app+profile::app::vitals,bars)) values.vitals=bars;
+        const auto after=menuState(game);
+        if (!state.sameWorld(after) || !after.canToggle || after.paused || after.page!=0) return {};
+        return values;
     }
 
     MenuState menuState(HWND game) {
@@ -358,7 +444,6 @@ public:
             if (!wholeWorld && !((o.position-eye).squared()<range*range)) continue;
             auto id=name(o);
             if (id.empty() && (stand || (o.kind==3 && o.useType==64))) id="bookstand";
-            if (id.empty()) continue;
             for (auto& ch:id) if (ch>='A' && ch<='Z') ch+='a'-'A';
             unsigned use=o.useType;
             bool bonus=false;
@@ -382,6 +467,7 @@ public:
                     bonus=trait->second.bonus!=0;
                 }
             }
+            if (id.empty()) continue;
             auto kind=stand ? Bookstand : classify(o.kind,id,use,bonus);
             const auto lock=isChest(kind) ? chestLock(o) : Chest;
             if (kind==Chest) kind=lock;
@@ -453,20 +539,28 @@ public:
              (get(state+profile::npc::following,following) && following==1 && get(state+profile::npc::leader,leader) && leader==0));
     }
 
-    void refreshActors(ULONGLONG now,Vec3 eye={},float range=10000.f,bool enemyCenter=false) {
+    unsigned refreshActors(ULONGLONG now,Vec3 eye={},float range=10000.f,bool enemyCenter=false) {
+        unsigned poseOnly=0;
+        personPoses.clear();
         people.clear();
         blockers.clear();
         updatePoses();
-        if (!address.actors) return;
-        Array a;
-        if (!get(address.actors,a) || !actorTable(a)) {
+        // Use the same ID table as focusHealth when the current world has
+        // published poses. Only the legacy discovery path needs a sample heuristic.
+        Array a{};
+        uintptr_t simulation{};
+        const bool direct=!poses.empty() && get(address.app+profile::app::simulation,simulation) &&
+            simulation>65536 && simulation<(1ull<<47) &&
+            get(simulation+profile::simulation::actors,a) && a.valid(sizeof(Actor)) && a.end>a.begin;
+        if (direct) address.actors=simulation+profile::simulation::actors;
+        else if (!address.actors || !get(address.actors,a) || !actorTable(a)) {
             address.actors=0;
-            return;
+            return 0;
         }
         if (now>=nextActors || previous.begin!=a.begin || previous.end!=a.end) {
             previous={};
             actors.resize((a.end-a.begin)/sizeof(Actor));
-            if (!read(a.begin,actors.data(),actors.size()*sizeof(Actor))) return;
+            if (!read(a.begin,actors.data(),actors.size()*sizeof(Actor))) return 0;
             active.clear();
             for (size_t i=1;i<actors.size();++i)
                 if (actors[i].active==1) active.push_back(i);
@@ -476,17 +570,24 @@ public:
         poseById.assign(actors.size(),nullptr);
         uintptr_t bodies{};
         if (player && !get(address.app+profile::app::bodies,bodies)) bodies=0;
-        for (const auto& pose:poses)
-            if (pose.id<poseById.size()) poseById[pose.id]=&pose;
+        // Keep the 800 ms cache for distant actors, but include live poses
+        // immediately, even when active is zero. Never cache these extra IDs.
+        const auto cachedCount=active.size();
+        for (const auto& pose:poses) {
+            if (!pose.id || pose.id>=poseById.size() || poseById[pose.id] ||
+                !(pose.feet().squared()<1e8f)) continue;
+            poseById[pose.id]=&pose;
+            if (actors[pose.id].active!=1) active.push_back(pose.id);
+        }
         for (auto i:active) {
             Actor actor;
             uint8_t dead;
             if (!read(a.begin+i*sizeof(Actor),&actor,offsetof(Actor,tail))
-                || actor.active!=1 || actor.scale!=1.f || actor.state<65536) continue;
+                || actor.state<65536 || actor.active>1) continue;
             auto pose=poseById[i];
-            auto feet=actor.position;
-            if (pose && (pose->feet()-feet).squared()<2500) feet=pose->feet();
-            else pose=nullptr;
+            if (pose && !direct && !((pose->feet()-actor.position).squared()<2500)) pose=nullptr;
+            if (!pose && (actor.active!=1 || !(actor.position.squared()<1e8f))) continue;
+            auto feet=pose ? pose->feet() : actor.position;
             if ((feet-eye).squared()>range*range && (!pose || !pose->hasRagdoll ||
                 (pose->ragdoll-eye).squared()>range*range)) continue;
             if (!get(actor.state+profile::npc::dead,dead) || dead>1) continue;
@@ -495,11 +596,15 @@ public:
             bool center=enemyCenter && (category==Hostile || category==Unfriendly);
             auto anchor=pose ? pose->anchor(dead!=0,center) : feet+Vec3{0,dead?.45f:2.1f,0};
             people.push_back({anchor,category,{},dead && emptyInventory(bodies,uint32_t(i))});
+            personPoses.push_back({pose ? uint32_t(pose-poses.data()) : UINT32_MAX,uint32_t(i),dead!=0,center});
             if (!dead) {
+                if (!actor.active) ++poseOnly;
                 people.back().blocker=uint32_t(blockers.size());
                 blockers.push_back(feet);
             }
         }
+        active.resize(cachedCount);
+        return poseOnly;
     }
 };
 } // namespace adanos

@@ -80,7 +80,17 @@ public:
         };
         button(layout.plus,y+10,32,L"×",layout.closeAt(ui.mouseX,ui.mouseY));
         pageButtons(g,layout,layout.arrows,y+12);
-        line(g,x+18,y+13,heading,gold,L"Wtyczki");
+        line(g,x+18,y+13,heading,gold,tr(L"Wtyczki",L"Plugins"));
+        const auto hoverLanguage=layout.languageAt(ui.mouseX,ui.mouseY);
+        constexpr const wchar_t* choices[]{L"Auto",L"PL",L"EN"};
+        for (int i=0;i<3;++i) {
+            const int left=layout.languageLeft+i*layout.languageWidth;
+            bool selected=languageMenu.mode==LanguageMode(i);
+            SolidBrush fill(selected ? Color(255,87,68,34) :
+                            hoverLanguage==LanguageMode(i) ? Color(255,76,67,48) : Color(255,35,43,47));
+            g.FillRectangle(&fill,left,y+12,layout.languageWidth-2,28);
+            line(g,left+(i ? 9 : 3),y+17,caption,selected ? gold : text,choices[i]);
+        }
         int hoverTab=layout.tabAt(ui.mouseX,ui.mouseY);
         for (int n=0;n<TabCount;++n) {
             if (!ui.installed(Plugin(n))) continue;
@@ -89,9 +99,11 @@ public:
             SolidBrush fill(selected ? Color(255,87,68,34) :
                             n==hoverTab ? Color(255,55,65,68) : Color(255,35,43,47));
             g.FillRectangle(&fill,left,y+48,layout.tabWidth-2,32);
-            line(g,left+14,y+53,body,selected?gold:text,pluginNames[n]);
+            auto title=layout.tabWidth<80 && n==LocatorTab ? L"Locator" : pluginNames[n].get();
+            if (layout.tabWidth<70 && n==MapTab) title=tr(L"Mapa",L"Map");
+            line(g,left+(layout.tabWidth<100 ? 4 : 14),y+53,layout.tabWidth<100 ? caption : body,selected?gold:text,title);
         }
-        line(g,x+18,y+84,caption,muted,L"Tab   Zmień wtyczkę            Esc / F6   Zamknij");
+        line(g,x+18,y+84,caption,muted,tr(L"Tab   Zmień wtyczkę            Esc / F6   Zamknij",L"Tab   Switch plugin            Esc / F6   Close"));
         for (int slot=layout.start;slot<layout.end;++slot) {
             int top=layout.top(slot);
             int i=layout.option(slot);
@@ -104,9 +116,13 @@ public:
                 g.DrawLine(&rule,x+12,top-1,x+layout.width-12,top-1);
             }
             int baseline=top+(gap-21)/2;
-            line(g,x+18,baseline,body,slot==ui.selected || slot==hot?gold:text,rows[i].label);
+            line(g,x+18,baseline,body,slot==ui.selected || slot==hot?gold:text,rows[i].label.get());
+            if (i==XpReset) {
+                line(g,x+286,baseline,caption,gold,tr(L"Kliknij lub Enter",L"Click or Enter"));
+                continue;
+            }
             if (isShortcut(i)) {
-                line(g,x+218,baseline,caption,gold,ui.binding ? L"Naciśnij skrót…" : options.valueText(i));
+                line(g,x+218,baseline,caption,gold,ui.binding ? tr(L"Naciśnij skrót…",L"Press hotkey…") : options.valueText(i));
                 continue;
             }
             for (int left:{layout.minus,layout.plus}) {
@@ -115,14 +131,19 @@ public:
             }
             line(g,x+315,baseline,body,options[i]?gold:muted,options.valueText(i));
         }
-        auto note=options.saveFailed ? L"Błąd zapisu INI" :
-            ui.binding ? (ui.conflict ? L"Skrót zajęty lub niedostępny. Wybierz inny." :
-                          L"Naciśnij klawisz lub kombinację. Esc anuluje przypisanie.") :
-            ui.tab==TimeTab ? L"Kliknij skrót, aby go zmienić. Gra zawsze startuje z ×1." :
-            ui.tab==MapTab ? L"Zmiany zapisują się w ItemMap.ini" :
-            ui.tab==FpsTab ? L"Zmiany zapisują się w AdanosFPS.ini" :
-            !scenery ? L"Brak indeksu VobLocator.dat" :
-            !player ? L"Oczekiwanie na pozycję postaci" : L"Zmiany zapisują się w VobLocator.ini";
+        auto note=languageMenu.saveFailed ? tr(L"Nie zapisano języka w AdanosCore.ini",L"Could not save language to AdanosCore.ini") :
+            hoverLanguage ? tr(L"Język wtyczek. Auto wybiera język tekstów gry.",L"Plugin language. Auto follows the game text language.") :
+            options.saveFailed ? tr(L"Błąd zapisu INI",L"Could not save INI file") :
+            ui.binding ? (ui.conflict ? tr(L"Skrót zajęty lub niedostępny. Wybierz inny.",L"Hotkey in use or unavailable. Choose another.") :
+                          tr(L"Naciśnij klawisz lub kombinację. Esc anuluje przypisanie.",L"Press a key or combination. Esc cancels.")) :
+            ui.tab==LootTab ? tr(L"Automat startuje wyłączony. PPM obsługuje też gra.",L"Auto loot starts off. The game also uses right-click.") :
+            ui.tab==UtilitiesTab ? tr(L"Dopasuj napisy do układu gry. Paski pozostają na miejscu.",L"Match labels to the layout. Bars stay in place.") :
+            ui.tab==XpTab ? tr(L"Auto: nad skrótami. Zmień X lub Y, by przesunąć pasek.",L"Auto places it above the hotbar. Adjust X or Y to move it.") :
+            ui.tab==TimeTab ? tr(L"Kliknij skrót, aby go zmienić. Gra zawsze startuje z ×1.",L"Click the hotkey to change it. The game starts at ×1.") :
+            ui.tab==MapTab ? tr(L"Zmiany zapisują się w ItemMap.ini",L"Settings saved in ItemMap.ini") :
+            ui.tab==FpsTab ? tr(L"Zmiany zapisują się w AdanosFPS.ini",L"Settings saved in AdanosFPS.ini") :
+            !scenery && options[Buildings] ? tr(L"Brak danych o zasłanianiu przez budynki",L"Building occlusion data unavailable") :
+            !player ? tr(L"Oczekiwanie na pozycję postaci",L"Waiting for player position") : tr(L"Zmiany zapisują się w VobLocator.ini",L"Settings saved in VobLocator.ini");
         line(g,x+18,y+h-53,caption,muted,note);
         line(g,x+18,y+h-31,caption,gold,ui.pauseLabel());
         line(g,x+255,y+h-31,caption,muted,profile::label);

@@ -1,4 +1,5 @@
 #pragma once
+#include "Language.h"
 
 #include <windows.h>
 #include <atomic>
@@ -44,7 +45,7 @@ inline std::wstring shortcutText(unsigned shortcut) {
 
 inline std::wstring rateText(unsigned tenths) {
     std::wstring label=L"×"+std::to_wstring(tenths/10);
-    if (tenths%10) label+=L","+std::to_wstring(tenths%10);
+    if (tenths%10) label+=tr(L",",L".")+std::to_wstring(tenths%10);
     return label;
 }
 

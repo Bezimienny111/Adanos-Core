@@ -1,5 +1,5 @@
 param([string]$ReShade,[string]$OutDir="$PSScriptRoot\dist",
-      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.3')
+      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.23')
 $ErrorActionPreference='Stop'
 if ($ReShade) {
     $ReShade=(Resolve-Path -LiteralPath $ReShade).Path
@@ -10,10 +10,11 @@ if ($ReShade) {
 & "$PSScriptRoot\build.ps1"
 . "$PSScriptRoot\sdk\Pack.ps1"
 $core=@{
+    'AdanosCore.ini.example'="$PSScriptRoot\AdanosCore.ini.example"
     'AdanosCore.addon64'="$PSScriptRoot\build\AdanosCore.addon64"
     'AdanosDocs/Core.md'="$PSScriptRoot\README.md"
-    'AdanosTools/index.py'="$PSScriptRoot\index.py"
-    'Prepare-Index.cmd'="$PSScriptRoot\Prepare-Index.cmd"
+    'AdanosDocs/ReShade-LICENSE.md'="$PSScriptRoot\ReShade-LICENSE.md"
+    'AdanosDocs/zlib-LICENSE.txt'="$PSScriptRoot\build\zlib-1.4\LICENSE"
 }
 New-AdanosArchive $OutDir "Adanos-Core-$Version" $core
 if ($ReShade) {

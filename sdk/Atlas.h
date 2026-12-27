@@ -70,26 +70,36 @@ class Atlas {
 public:
     Atlas(const Scenery& scene,const std::filesystem::path& pak)
         :scenery(scene),folder(pak.parent_path()),gui(pak,std::ios::binary|std::ios::ate) {
-        if (gui && gui.tellg()==scene.archiveSize)
+        prepare();
+    }
+
+    void prepare() {
+        if (!factory && gui && gui.tellg()==scenery.archiveSize)
             CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory));
     }
 
-    bool draw(Gdiplus::Graphics& g, std::string_view key, const Gdiplus::Rect& target, BYTE alpha=255) {
+    Gdiplus::Bitmap* image(std::string_view key) {
         auto it=scenery.tiles.find(key);
-        if (it==scenery.tiles.end()) return false;
+        if (it==scenery.tiles.end()) return nullptr;
         const Tile& t=it->second;
         auto [sheet,added]=sheets.try_emplace(t.offset);
         if (added) sheet->second=loadSheet(t.offset);
-        if (!sheet->second) return false;
+        if (!sheet->second) return nullptr;
         // GDI+ applies colour transforms to the source bitmap. Keep the input
         // small and share the same pixels across item names and template IDs.
         auto [icon,first]=icons.try_emplace(t);
         if (first) icon->second.reset(sheet->second->Clone(int(t.x),int(t.y),int(t.w),int(t.h),PixelFormat32bppPARGB));
-        if (!icon->second) return false;
+        return icon->second.get();
+    }
+
+    bool draw(Gdiplus::Graphics& g, std::string_view key, const Gdiplus::Rect& target, BYTE alpha=255) {
+        auto* bitmap=image(key);
+        if (!bitmap) return false;
         Gdiplus::ImageAttributes attributes;
         Gdiplus::ColorMatrix matrix{{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,alpha/255.f,0},{0,0,0,0,1}}};
         if (alpha!=255) attributes.SetColorMatrix(&matrix);
-        return g.DrawImage(icon->second.get(),target,0,0,t.w,t.h,Gdiplus::UnitPixel,&attributes)==Gdiplus::Ok;
+        return g.DrawImage(bitmap,target,0,0,int(bitmap->GetWidth()),int(bitmap->GetHeight()),
+                           Gdiplus::UnitPixel,&attributes)==Gdiplus::Ok;
     }
 };
 

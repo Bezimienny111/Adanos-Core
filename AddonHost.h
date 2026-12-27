@@ -47,7 +47,7 @@ bool start(HMODULE module,const wchar_t* lockName,Run run,const char* plugin) {
     if (!worker->instance || GetLastError()==ERROR_ALREADY_EXISTS) return false;
     worker->stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
     if (!worker->stop) return false;
-    // Keep our code resident until the HUD has destroyed its window. Never block
+    // Keep our code resident until the HUD has released its resources. Never block
     // the render thread waiting for the UI thread to process a Windows message.
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                             reinterpret_cast<LPCWSTR>(module),&worker->module)) return false;

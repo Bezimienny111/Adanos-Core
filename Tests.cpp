@@ -37,6 +37,55 @@ static void testPause(Reader& reader,uint8_t* app) {
     auto& page=app[0x2b10];
     auto& paused=clock[0x1250];
     {
+        std::vector<uint8_t> owner(0x5f8);
+        int32_t sample[]{6250,123,4,7};
+        std::memcpy(owner.data()+0x5e8,sample,sizeof(sample));
+        pointer(app+0x2f38,owner.data());
+        const HeroProgress expected{6250,4,7};
+        const HeroVitals bars{{{123,200},{0,150},{89,120}}};
+        std::memcpy(app+0x15b0,&bars,sizeof(bars));
+        auto both=reader.hudValues(game,true,true);
+        assert(both.progress==expected && both.vitals==bars);
+        assert(!reader.hudValues(game,true,false).vitals);
+        assert(!reader.hudValues(game,false,true).progress);
+        Actor actors[2]{};
+        uint8_t state[256]{};
+        actors[1].state=reinterpret_cast<uintptr_t>(state);
+        auto first=reinterpret_cast<uintptr_t>(actors);
+        Array table{first,first+sizeof(actors),first+sizeof(actors)};
+        std::memcpy(simulation.data()+0x10278,&table,sizeof(table));
+        int32_t points[]{1000,40,40,75,993};
+        std::memcpy(reinterpret_cast<uint8_t*>(&actors[1])+0x700,points,sizeof(points));
+        uint32_t id=1;
+        std::memcpy(app+0x1b20,&id,sizeof(id));
+        app[0x1b24]=1;
+        auto focus=[&] { return reader.hudValues(game,false,false,true).focus; };
+        const Vital expectedHp{993,1000};
+        assert(focus()==expectedHp && !reader.hudValues(game,true,true).focus);
+        app[0x1b24]=0;
+        assert(!focus());
+        app[0x1b24]=1;
+        app[0x1b20]=2;
+        assert(!focus());
+        app[0x1b20]=1;
+        state[0x99]=1;
+        assert(!focus());
+        state[0x99]=0;
+        page=7;
+        assert(!reader.hudValues(game,true,true,true));
+        page=0;
+        paused=1;
+        assert(!reader.hudValues(game,true,true,true));
+        paused=0;
+        assert(focus()==expectedHp);
+        app[0x1b24]=0;
+        puts("Focus HP: current/max, deselection, invalid id, death and pause OK");
+        pointer(app+0x2f38,nullptr);
+        auto onlyBars=reader.hudValues(game,true,true);
+        assert(!onlyBars.progress && onlyBars.vitals==bars);
+        puts("XP and UIUtilities memory layouts, menu, pause and independent reads OK");
+    }
+    {
         TimeMultiplier speed;
         pointer(simulation.data()+0x107f8,game);
         auto epoch=[&]() {
@@ -62,6 +111,35 @@ static void testPause(Reader& reader,uint8_t* app) {
         page=0;
         assert(frame(180)==17 && frame(500)==17 && epoch()==-34000000);
         assert(frame(520,true)==10 && frame(540)==10 && epoch()==-34000000);
+        {
+            using namespace std::chrono_literals;
+            static HWND owner;
+            static int64_t ns;
+            owner=game;
+            Modules modules;
+            modules.gameThread=GetCurrentThreadId();
+            modules.settings.rate=20;
+            modules.settings.active=1;
+            modules.features.time=[](FpsSettings& config) {
+                static TimeMultiplier multiplier;
+                return multiplier.frame(owner,ns,config,false);
+            };
+            const auto start=Modules::Clock::time_point{}+1s;
+            const auto before=epoch();
+            // 50 game frames with several submits each. Presentation moves
+            // to a worker for half a second and then returns to the game.
+            for (int i=0;i<=50;++i) {
+                auto at=start+i*20ms;
+                ns=1000000000LL+i*20000000LL;
+                if (!i || i>25) modules.updateGame(false,at);
+                modules.updateGame(true,at);
+                if (i==25) assert(modules.timeOnSubmit && before-epoch()==500000000);
+                ns+=1000000;
+                modules.updateGame(true,at+1ms);
+            }
+            assert(modules.boost==20 && !modules.timeOnSubmit && before-epoch()==1000000000);
+            puts("TimeMultiplier x2: one extra second over 1 s across both render paths OK");
+        }
         pointer(simulation.data()+0x107f8,nullptr);
         assert(frame(560,true)==10 && !settings.active);
         puts("Time toggle: hold, fixed 1.7x, pause, menu, long frame, reset and stopped thread OK");
@@ -156,6 +234,9 @@ static void simulatedWorld() {
     assert(reader.items[0].icon=="@fa000000000000000000000000000000");
     scene.aliases.emplace(reader.items[0].icon,"it_potion_mcmax");
     scene.traits["it_potion_mcmax"]={16,1};
+    entries[0].name[0]=0;
+    assert(reader.refreshItems({},35,false,&scene) && reader.items.size()==1);
+    assert(reader.items[0].category==BoostPotion);
     assert(reader.refreshItems({},35,true,&scene));
     assert(reader.items[0].category==BoostPotion && reader.items[0].name=="it_potion_mcmax");
     assert(reader.items[0].onPage(Important) && reader.items[0].onPage(Potion));
@@ -331,6 +412,58 @@ static void simulatedWorld() {
     reader.refreshActors(1460);
     assert(reader.people[0].category==Corpse);
     puts("NPC attitudes, party membership and death priority OK");
+    // A displayed character may be missing from the simulation's active set.
+    // The verified simulation table also drives UIUtilities' focus HP.
+    state[profile::npc::dead]=0;
+    std::vector<uint8_t> simulation(profile::simulation::actors+sizeof(Array));
+    set(profile::app::simulation,simulation.data());
+    std::memcpy(simulation.data()+profile::simulation::actors,&actorList,sizeof(actorList));
+    set(profile::app::focusNpc,uint32_t(30));
+    set(profile::app::focusNpc+4,uint8_t(1));
+    int32_t hp[]{400,0,0,0,400};
+    std::memcpy(reinterpret_cast<uint8_t*>(&characters[30])+profile::npc::maxHealth,hp,sizeof(hp));
+    assert(reader.focusHealth(reader.address.app,uintptr_t(simulation.data()))==Vital(400,400));
+    Pose visible[6]{};
+    for (int i=0;i<6;++i) {
+        visible[i].id=uint32_t(i+29);
+        visible[i].height=1.8f;
+        visible[i].matrix[12]=float(i+1);
+        visible[i].matrix[14]=6.f;
+    }
+    visible[1].attitude=1;
+    visible[2].attitude=4;
+    visible[3].id=0;
+    visible[4].id=30;
+    visible[5].id=UINT32_MAX;
+    characters[30].position={280,0,40};
+    characters[31].scale=1.15f;
+    characters[31].active=1;
+    start=uintptr_t(visible);
+    set(profile::app::poses,Array{start,start+sizeof(visible),start+sizeof(visible)});
+    reader.address.actors=0;
+    assert(reader.refreshActors(2000,{},40)==1);
+    assert(reader.people.size()==3 && reader.blockers.size()==3 && reader.personPoses.size()==3);
+    assert(reader.address.actors==uintptr_t(simulation.data())+profile::simulation::actors);
+    auto hasPerson=[&](uint32_t id,Category kind) {
+        for (size_t i=0;i<reader.people.size();++i)
+            if (reader.personPoses[i].id==id && reader.people[i].category==kind) return true;
+        return false;
+    };
+    assert(hasPerson(29,Npc) && hasPerson(30,Friendly) && hasPerson(31,Hostile));
+    visible[1].attitude=0;
+    visible[1].id=visible[4].id=32;
+    assert(reader.refreshActors(2065,{},40)==1);
+    assert(reader.people.size()==3 && !hasPerson(30,Friendly) && hasPerson(32,Npc));
+    visible[1].id=visible[4].id=0;
+    assert(reader.refreshActors(2130,{},40)==0);
+    assert(reader.people.size()==2 && !hasPerson(32,Npc));
+    characters[1].scale=.9f;
+    reader.refreshActors(2900,{},40);
+    assert(reader.people.size()==2 && hasPerson(31,Hostile));
+    set(profile::app::poses,poses);
+    set(profile::app::simulation,uintptr_t(0));
+    set(profile::app::focusNpc+4,uint8_t(0));
+    puts("VobLocator: direct table, focus HP, inactive poses, scaled NPC, duplicate IDs and despawn OK");
     testPause(reader,app.data());
     puts("Simulated world, distant items, loot and poses OK");
 }
@@ -416,12 +549,12 @@ static void mapMouse(const Scenery& scene) {
     auto place=fromMap(onMap({-100,34,928}));
     assert(std::abs(place.x+100)<.001f && std::abs(place.z-928)<.001f);
     for (int height:{480,720,768,900,1080,1440}) {
-        for (Plugin group:{LocatorTab,MapTab,TimeTab,FpsTab}) {
+        for (Plugin group:{LocatorTab,MapTab,TimeTab,FpsTab,XpTab,UtilitiesTab,LootTab}) {
             int count=SettingsLayout(height,0,group).count();
             for (int i=0;i<count;++i) {
                 SettingsLayout layout(height,i,group);
                 assert(layout.top(layout.end)<=height-48 && layout.rowAt(56,layout.top(i)+4)==i);
-                assert(layout.option(i)>=0 && layout.option(i)<=MapShortcut);
+                assert(layout.option(i)>=0 && layout.option(i)<=TrailLength);
             }
         }
         for (int i=Important;i<Interactive;++i) {
@@ -489,9 +622,19 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     const auto root=fs::current_path().parent_path().parent_path();
     assert(modules.load(LocatorTab,root/L"Adanos-VobLocator/build/VobLocator.dll"));
     assert(modules.load(MapTab,root/L"Adanos-ItemMap/build/ItemMap.dll"));
-    Hud hud(scene,gui,ui,modules.features);
+    assert(modules.load(XpTab,root/L"Adanos-ExperienceBar/build/ExperienceBar.dll"));
+    assert(modules.load(UtilitiesTab,root/L"Adanos-UIUtilities/build/UIUtilities.dll"));
+    assert(modules.load(LootTab,root/L"Adanos-AutoQuickLoot/build/AutoQuickLoot.dll"));
+    auto lootFile=fs::absolute(L"AutoQuickLoot.ini");
+    loadLoot(lootFile.c_str());
+    HudSurface surface;
+    Hud hud(scene,gui,ui,modules.features,GetModuleHandleW(nullptr),modules.experience,modules.utilities);
+    assert(modules.focusDraw);
+    hud.focusDraw=modules.focusDraw;
+    hud.route(&surface);
     ui.panel=Panel::Map;
     assert(hud.draw(mock,world,opts,&camera));
+    assert(surface.visible && surface.pixels && surface.width==1440 && surface.height==900);
     HWND overlay=nullptr;
     EnumThreadWindows(GetCurrentThreadId(),[](HWND handle,LPARAM data) -> BOOL {
         wchar_t name[64]{};
@@ -553,6 +696,17 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     }
     for (int i=0;i<3;++i) click(sx,layout.top(ItemFrame)+4);
     assert(opts[ItemFrame]==1);
+    assert(frameStyle && layout.count()==Acceleration+1 && layout.option(ItemFrame+1)==FrameStyle);
+    assert(layout.option(Acceleration)==Acceleration-1);
+    opts.loadFrameStyle();
+    original=opts[FrameStyle];
+    for (unsigned i=1;i<=3;++i) {
+        click(sx,layout.top(ItemFrame+1)+4);
+        assert(opts[FrameStyle]==(original+i)%3 && !opts.saveFailed);
+        *frameStyle=99;
+        opts.loadFrameStyle();
+        assert(opts[FrameStyle]==(original+i)%3);
+    }
     assert(layout.pages>1);
     click(layout.arrows+94,layout.y+20);
     assert(hud.draw(mock,world,opts,nullptr) && layout.page==1);
@@ -566,10 +720,35 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     ui.mapOptionsFile=&mapIni;
     tab(MapTab);
     auto previousSize=opts[Size];
-    mapIni.change(Size,24);
-    click(layout.plus+4,layout.top(1)+4);
-    assert(opts[Size]==previousSize && mapIni[Size]==25 && Options(mapIni.path.c_str())[Size]==25);
-    assert(layout.option(1)==Size && layout.option(3)==UsedWheels && layout.option(4)==MapShortcut);
+    assert(modules.lateTrail && trailConfig && mapDisplay && layout.count()==8 && layout.option(5)==GoldenTrail);
+    assert(layout.option(1)==MapIconSize && layout.option(3)==UsedWheels && layout.option(4)==MapShortcut);
+    assert(layout.option(6)==TrailSize && layout.option(7)==TrailLength);
+    mapIni.change(MapIconSize,68);
+    mapIni.change(TrailSize,140);
+    mapIni.change(TrailLength,24);
+    for (int slot:{1,6,7}) click(layout.plus+4,layout.top(slot)+4);
+    *mapDisplay=MapDisplayV1{};
+    mapIni.loadMapDisplay();
+    assert(opts[Size]==previousSize && mapIni[MapIconSize]==70);
+    assert(mapIni[TrailSize]==150 && mapIni[TrailLength]==27);
+    assert(hud.draw(mock,world,opts,nullptr) && surface.trailScale==1.5f);
+    for (int i:{MapIconSize,TrailSize,TrailLength}) {
+        mapIni.change(i,999);
+        assert(mapIni[i]==rows[i].high);
+        mapIni.change(i,rows[i].initial);
+    }
+    puts("ItemMap: independent map icon size, trail size, visible length, INI and F6 OK");
+    // No navmesh in the test directory. Keep the marker and allow a clean DLL unload.
+    const auto testDir=fs::current_path();
+    assert(!trailConfig->update(testDir.c_str(),{0,0,0},{10,0,10}));
+    for (int i=0;i<200 && !trailConfig->update(testDir.c_str(),{0,0,0},{10,0,10});++i) Sleep(5);
+    assert(trailConfig->update(testDir.c_str(),{0,0,0},{10,0,10}));
+    trailConfig->clear(false);
+    trailConfig->clear(true);
+    click(sx,layout.top(5)+4);
+    assert(!mapIni[GoldenTrail] && !GetPrivateProfileIntW(L"Main",L"GoldenTrail",1,mapIni.path.c_str()));
+    click(sx,layout.top(5)+4);
+    assert(mapIni[GoldenTrail] && GetPrivateProfileIntW(L"Main",L"GoldenTrail",0,mapIni.path.c_str()));
     mapIni.change(MapShortcut,VK_F7);
     click(sx,layout.top(4)+4);
     assert(ui.binding);
@@ -644,6 +823,81 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     assert(!saved.active && !saved.visible && saved.rate==15 && saved.shortcut==opts[Shortcut]);
     opts.change(Shortcut,defaultShortcut);
     opts.change(ShowFPS,1);
+    auto xpFile=fs::absolute(L"ExperienceBar.ini");
+    opts.loadExperience(xpFile.c_str());
+    tab(XpTab);
+    assert(layout.count()==11 && opts.showExperience() && xpLength && xpMode);
+    const int modeRow=layout.top(XpMode-XpEnabled)+4;
+    opts.change(XpMode,0);
+    assert(opts.valueText(XpMode)==L"Łącznie");
+    click(sx,modeRow);
+    *xpMode=0;
+    opts.loadExperience(xpFile.c_str());
+    assert(*xpMode==1 && opts.valueText(XpMode)==L"Od awansu" && opts[XpNumbers]);
+    const int lengthRow=layout.top(XpLength-XpEnabled)+4;
+    opts.change(XpLength,100);
+    click(layout.minus+3,lengthRow);
+    *xpLength=100;
+    opts.loadExperience(xpFile.c_str());
+    assert(opts[XpLength]==95 && opts.valueText(XpLength)==L"95%" && !opts[XpCustom]);
+    click(sx,layout.top(0)+4);
+    assert(!opts.showExperience());
+    click(sx,layout.top(0)+4);
+    click(layout.plus+3,layout.top(XpX-XpEnabled)+4);
+    opts.loadExperience(xpFile.c_str());
+    assert(opts[XpCustom] && opts[XpX]==51);
+    click(sx,layout.top(XpReset-XpEnabled)+4);
+    opts.loadExperience(xpFile.c_str());
+    assert(!opts[XpCustom] && opts[XpX]==50 && opts.showExperience() && opts[XpLength]==95);
+    assert(*xpMode==1);
+    click(sx,modeRow);
+    assert(*xpMode==0 && opts[XpLength]==95);
+    puts("XP mode: F6 click, INI persistence, independent length and reset OK");
+    click(layout.plus+3,lengthRow);
+    assert(opts[XpLength]==100);
+    opts.change(XpLength,0);
+    assert(opts[XpLength]==25);
+    opts.change(XpLength,300);
+    assert(opts[XpLength]==200);
+    opts.change(XpLength,100);
+    puts("XP length: F6 +/- buttons, INI persistence, limits and independent position reset OK");
+    const auto utilitiesFile=fs::absolute(L"UIUtilities.ini");
+    opts.loadUtilities(utilitiesFile.c_str());
+    tab(UtilitiesTab);
+    assert(layout.count()==6 && opts.showUtilities() && layout.option(5)==UiFocus && opts[UiFocus]);
+    click(sx,layout.top(5)+4);
+    opts.loadUtilities(utilitiesFile.c_str());
+    assert(!opts[UiFocus] && opts.showUtilities());
+    click(sx,layout.top(5)+4);
+    assert(opts[UiFocus]);
+    for (int i=UiHealth;i<=UiMana;++i) {
+        const auto row=layout.top(i-UiEnabled)+4;
+        click(sx,row);
+        opts.loadUtilities(utilitiesFile.c_str());
+        assert(opts[i]==2 && opts.valueText(i)==L"Nad");
+        click(sx,row);
+        assert(!opts[i]);
+        click(sx,row);
+        assert(opts[i]==1);
+    }
+    click(sx,layout.top(0)+4);
+    assert(!opts.showUtilities() && opts.showExperience());
+    click(sx,layout.top(0)+4);
+    puts("UIUtilities: F6 clicks, independent bars, XP and saved modes OK");
+    tab(LootTab);
+    assert(!opts[LootActive] && layout.count()==LootStatus-LootActive+1);
+    click(sx,layout.top(0)+4);
+    assert(opts[LootActive]);
+    opts.change(LootRange,75);
+    click(layout.plus+4,layout.top(LootRange-LootActive)+4);
+    loadLoot(lootFile.c_str());
+    assert(!opts[LootActive] && opts[LootRange]==80 && opts.valueText(LootRange)==L"8 m");
+    click(sx,layout.top(LootToggle-LootActive)+4);
+    ui.bindKey(opts,opts[LootOnce]);
+    assert(ui.binding && ui.conflict);
+    ui.bindKey(opts,shiftKey|VK_OEM_1);
+    assert(!ui.binding && opts[LootToggle]==(shiftKey|VK_OEM_1));
+    puts("AutoQuickLoot: F6, bindings, radius and inactive after reload OK");
     key(VK_ESCAPE);
     assert(ui.panel==Panel::None);
     opts.fps=nullptr;
@@ -659,7 +913,58 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     assert(ui.panel==Panel::None);
     puts("F6 clicks, saved toggle, +/-, wheel, F7 drag release and close OK");
     assert(hud.draw(mock,world,opts,&camera) && passive() && !ui.dragging);
+    assert(!IsWindowVisible(overlay));
+    hud.counter=L"84 FPS   GPU 49%";
+    assert(hud.draw(mock,world,opts,nullptr));
+    assert(static_cast<const uint32_t*>(surface.pixels)[13*1440+18]>>24);
+    auto noticePixels=[&] {
+        auto data=static_cast<const uint32_t*>(surface.pixels);
+        for (int y=39;y<59;++y)
+            for (int x=18;x<350;++x)
+                if (data[y*1440+x]) return true;
+        return false;
+    };
+    const auto oldStatus=opts[Status];
+    opts.values[Status]=1;
+    ui.showMarkers=true;
+    for (auto notice:{L"VobLocator    |    Skanowanie danych świata…",L"VobLocator    |    Finding NPCs…"}) {
+        assert(hud.draw(mock,world,opts,nullptr,{},notice) && noticePixels());
+        assert(hud.draw(mock,world,opts,nullptr) && !noticePixels());
+        assert(static_cast<const uint32_t*>(surface.pixels)[13*1440+18]>>24);
+    }
+    opts.values[Status]=0;
+    assert(hud.draw(mock,world,opts,nullptr,{},L"VobLocator") && !noticePixels());
+    opts.values[Status]=1;
     ui.showMarkers=false;
+    assert(hud.draw(mock,world,opts,nullptr,{},L"VobLocator") && !noticePixels());
+    opts.values[Status]=oldStatus;
+    puts("VobLocator startup notices, FPS coexistence, clearing and visibility OK");
+    hud.counter.clear();
+    const HeroVitals bars{{{100,200},{130,150},{45,60}}};
+    assert(hud.draw(mock,world,opts,nullptr,{HeroProgress{6250,4,7},bars}));
+    assert(hud.vitalValues()==bars && hud.experienceValues()->level==4);
+    assert(hud.draw(mock,world,opts,nullptr,{{},bars}));
+    assert(hud.vitalValues()==bars && !hud.experienceValues());
+    const Vital npc{993,1000};
+    auto focusPixels=[&] {
+        auto data=static_cast<const uint32_t*>(surface.pixels);
+        for (int y=10;y<36;++y)
+            for (int x=620;x<820;++x)
+                if (data[y*1440+x]) return true;
+        return false;
+    };
+    assert(!focusPixels());
+    assert(hud.draw(mock,world,opts,nullptr,{{},bars,npc}) && focusPixels());
+    surface.dirty=surface.statsDirty={};
+    assert(hud.draw(mock,world,opts,nullptr,{{},bars,npc}) && focusPixels());
+    assert(IsRectEmpty(&surface.dirty) && IsRectEmpty(&surface.statsDirty));
+    assert(hud.draw(mock,world,opts,nullptr,{{},bars}) && !focusPixels());
+    assert(!IsRectEmpty(&surface.dirty) && surface.dirty.bottom<60);
+    puts("UIUtilities DLL: selected NPC painted, stable, erased without Locator OK");
+    assert(hud.draw(mock,world,opts,&camera,{HeroProgress{7500,5,17},{}}));
+    assert(!hud.vitalValues() && hud.experienceValues()->level==5);
+    assert(hud.draw(mock,world,opts,&camera));
+    puts("XP tab, saved position, reset, camera-independent draw and hide OK");
     ui.target=Waypoint{{2,1,16},L"Kamień teleportacyjny",true};
     assert(hud.draw(mock,world,opts,&camera));
     ui.target->point={10,0,-12};
@@ -670,6 +975,10 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     ui.showMarkers=true;
     assert(hud.draw(mock,world,opts,&camera));
     puts("F7 right-click, marker in view, off screen and with Y hidden OK");
+    hud.route(nullptr);
+    assert(!surface.visible && !surface.pixels);
+    assert(hud.draw(mock,world,opts,&camera) && IsWindowVisible(overlay));
+    puts("Game surface: counter, markers, XP, vitals, F6/F7 mouse input and Windows fallback OK");
     ui.filter=-1;
     SendMessageW(overlay,WM_LBUTTONDOWN,MK_LBUTTON,category);
     assert(ui.filter==-1);
@@ -684,6 +993,67 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     Reader plants(GetCurrentProcess());
     for (int i=0;i<20;++i)
         plants.items.push_back({{float(i%5)-.5f,0,float(i/5)+2},Plant,"it_plant_health_04",false,{},.85f});
+    assert(modules.lateLocator);
+    hud.route(&surface);
+    demo.values[CameraSync]=1;
+    demo.values[Filters+int(Plant)]=1;
+    demo.values[Distance]=1;
+    Reader crowd(GetCurrentProcess());
+    Options npcOptions=demo;
+    npcOptions.values[Size]=21;
+    npcOptions.values[Opacity]=90;
+    npcOptions.values[Distance]=0;
+    npcOptions.values[NpcFrame]=1;
+    for (auto kind:{Npc,Friendly,Companion,Unfriendly,Hostile}) {
+        npcOptions.values[Filters+int(kind)]=1;
+        crowd.people.push_back({{2,1,16},kind,""});
+    }
+    npcOptions.values[Images]=1;
+    npcOptions.values[Filters+int(Chest)]=npcOptions.values[Filters+int(LockII)]=1;
+    crowd.items={{{2,1,16},Chest,"it_chest_normal"},{{2,1,16},LockII,""}};
+    Gdiplus::Bitmap preview(7*IconBatch::cell,3*IconBatch::cell,PixelFormat32bppPARGB);
+    Gdiplus::Graphics canvas(&preview);
+    canvas.Clear(Gdiplus::Color(255,60,66,63));
+    for (unsigned style:{0u,1u,2u}) {
+        *frameStyle=style;
+        assert(hud.draw(mock,crowd,npcOptions,&camera) && surface.front.icons.size()==7);
+        auto& pixels=surface.front.atlas;
+        for (int j=0;j<7;++j) {
+            auto alphaAt=[&](int x,int y) {
+                return pixels[(IconBatch::centerY+y)*IconBatch::stride+j*IconBatch::cell+IconBatch::cell/2+x]>>24;
+            };
+            if (j>=5 && !style) {
+                assert(alphaAt(0,-12)>100);
+                continue;
+            }
+            assert(alphaAt(-15,-15)>100);
+            assert((alphaAt(0,-15)>100)==(style!=2));
+            assert((alphaAt(0,-17)>100)==(style==0));
+        }
+        Gdiplus::Bitmap strip(IconBatch::stride,IconBatch::cell,IconBatch::stride*4,
+            PixelFormat32bppPARGB,reinterpret_cast<BYTE*>(pixels.data()));
+        canvas.DrawImage(&strip,0,int(style)*IconBatch::cell);
+    }
+    const CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+    assert(preview.Save(L"NpcFrames.png",&png)==Gdiplus::Ok);
+    opts.loadFrameStyle();
+    puts("VobLocator: five NPC groups, chest icon and glyph, F6, INI and three frame styles OK");
+    auto initialArtwork=surface.artworkRevision;
+    for (int i=0;i<3;++i) {
+        assert(hud.draw(mock,plants,demo,&camera));
+        assert(surface.front.icons.size()==20);
+        assert(surface.artworkRevision==initialArtwork+1);
+        const auto& atlas=surface.front.atlas;
+        assert(std::any_of(atlas.begin(),atlas.end(),[](auto p){return p!=0;}));
+        if (i) assert(IsRectEmpty(&surface.dirty));
+        surface.dirty={};
+    }
+    demo.values[CameraSync]=0;
+    assert(hud.draw(mock,plants,demo,&camera) && surface.front.icons.empty());
+    assert(!IsRectEmpty(&surface.dirty));
+    hud.route(nullptr);
+    demo.values[Distance]=0;
+    puts("VobLocator: GPU sprites, repeated batch, distances and monitor fallback OK");
     for (int n:{20,2,0}) {
         plants.items.resize(n);
         assert(hud.draw(mock,plants,demo,&camera));
@@ -717,18 +1087,237 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     puts("Offline mouse messages, camera interruption and passive overlay restored OK");
 }
 
+static Scenery testLocatorData(const fs::path& gui,bool baseOnly) {
+    auto start=GetTickCount64();
+    auto scene=g3::worldData(gui.parent_path(),nullptr,true,baseOnly);
+    size_t blocked=0;
+    for (const auto& building:scene.buildings) {
+        auto a=building.low,b=building.high;
+        if (building.blocks(a,b,std::sqrt((b-a).squared()),scene.grids[building.grid])) ++blocked;
+    }
+    printf("Live world: %zu stands, %zu grids, %zu / %zu buildings blocked\n",
+        scene.stands.size(),scene.grids.size(),blocked,scene.buildings.size());
+    printf("Locator %s: %zu label keys, %zu icon keys, %zu DDS overrides, %zu templates, %zu aliases, %llu ms\n",
+        baseOnly ? "base" : "mods",scene.labels.size(),scene.tiles.size(),scene.sheets.size(),
+        scene.traits.size(),scene.aliases.size(),GetTickCount64()-start);
+    fflush(stdout);
+    assert(scene.stands.size()>30 && scene.buildings.size()>100 && blocked>scene.buildings.size()/2);
+    assert(scene.labels.contains("it_apple") && scene.tiles.contains("it_apple"));
+    assert(scene.traits.contains("it_potion_hpmax") && scene.traits.at("it_potion_hpmax").bonus);
+    assert(scene.traits.at("it_apple").use==19 && !scene.traits.at("it_apple").bonus);
+    assert(scene.aliases.at("@afb494ac7a569f40b12c6aebf0a0d2d6")=="it_potion_health");
+    assert(scene.tiles.at("@afb494ac7a569f40b12c6aebf0a0d2d6")==scene.tiles.at("it_potion_health"));
+    assert(scene.labels.at("@afb494ac7a569f40b12c6aebf0a0d2d6")==scene.labels.at("it_potion_health"));
+    Atlas atlas(scene,gui);
+    Gdiplus::Bitmap target(64,64,PixelFormat32bppPARGB);
+    Gdiplus::Graphics g(&target);
+    for (auto key:{"it_apple","it_potion_health","it_axe_orcsword_01","it_chest_normal"})
+        assert(atlas.draw(g,key,{0,0,64,64}));
+    assert(scene.indexPath.empty() && scene.terrain.empty());
+    Modules modules;
+    assert(modules.load(LocatorTab,fs::absolute(L"../../Adanos-VobLocator/build/VobLocator.dll")));
+    assert(modules.features.locator && !modules.features.map);
+    Controls ui;
+    ui.showMarkers=true;
+    Options options(fs::absolute(L"VobLocator.ini").c_str());
+    options.values[Buildings]=0;
+    options.values[Filters+int(Plant)]=1;
+    Reader reader(GetCurrentProcess());
+    reader.items.push_back({{2,0,3},Plant,"it_plant_health_04"});
+    Camera camera{{1,0,0,0, 0,1,0,0, 0,0,0,1, -2,-1,.2f,3}};
+    HWND mock=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,-2000,0,1280,720,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    assert(mock);
+    Hud hud(scene,gui,ui,modules.features,GetModuleHandleW(nullptr));
+    assert(hud.draw(mock,reader,options,&camera));
+    RECT bounds{};
+    int count=0;
+    Frame frame{hud,g,reader,options,&camera,bounds,count};
+    modules.features.locator(frame);
+    assert(count==1);
+    reader.items.clear();
+    count=0;
+    modules.features.locator(frame);
+    assert(count==0);
+    hud.hide();
+    DestroyWindow(mock);
+    return scene;
+}
+
+static void testLanguages() {
+    auto root=fs::absolute(L"language-test");
+    auto game=root/L"Adanos",docs=root/L"Docs";
+    fs::create_directories(game);
+    fs::create_directories(docs/L"Adanos");
+    fs::create_directories(docs/L"gothic3");
+    fs::create_directories(root/L"Ini");
+    auto set=[](fs::path file,const wchar_t* section,const wchar_t* key,const wchar_t* value) {
+        assert(WritePrivateProfileStringW(section,key,value,file.c_str()));
+    };
+    set(root/L"Ini"/L"ge3.ini",L"Language",L"Text",L"Polish");
+    set(game/L"AdanosCore.ini",L"General",L"Language",L"Auto");
+    set(docs/L"Adanos"/L"Settings.ini",L"Audio",L"text-language",L"");
+    set(docs/L"gothic3"/L"UserOptions.ini",L"Options.Audio",L"SubtitleLanguage",L"English");
+    assert(!useEnglish(game,{}) && useEnglish(game,docs));
+    set(docs/L"Adanos"/L"Settings.ini",L"Audio",L"text-language",L"polish");
+    assert(!useEnglish(game,docs));
+    set(game/L"AdanosCore.ini",L"General",L"Language",L"English");
+    assert(useEnglish(game,docs));
+    set(docs/L"Adanos"/L"Settings.ini",L"Audio",L"text-language",L"German");
+    set(game/L"AdanosCore.ini",L"General",L"Language",L"Polish");
+    assert(!useEnglish(game,docs));
+    set(game/L"AdanosCore.ini",L"General",L"Language",L"Auto");
+    assert(useEnglish(game,docs));
+    Controls ui;
+    ui.panel=Panel::Settings;
+    Options base(L"");
+    const auto& layout=ui.settings;
+    set(game/L"AdanosCore.ini",L"HUD",L"DirectX12",L"0");
+    for (auto mode:{LanguageMode::English,LanguageMode::Polish,LanguageMode::Auto}) {
+        int left=layout.languageLeft+int(mode)*layout.languageWidth;
+        assert(!layout.languageAt(left-1,layout.y+15));
+        ui.settingsClick(base,left+10,layout.y+15);
+        assert(languageMenu.requested==mode && ui.panel==Panel::Settings && !ui.binding);
+        applyLanguageRequest(game);
+        assert(!languageMenu.requested && !languageMenu.saveFailed && languageMenu.mode==mode);
+        selectLanguage(game);
+        assert(languageMenu.mode==mode);
+        if (mode!=LanguageMode::Auto) assert(englishUI==(mode==LanguageMode::English));
+    }
+    assert(GetPrivateProfileIntW(L"HUD",L"DirectX12",1,(game/L"AdanosCore.ini").c_str())==0);
+    assert(!layout.languageAt(layout.arrows,layout.y+20));
+    assert(!layout.languageAt(layout.plus,layout.y+20));
+    englishUI=false;
+    puts("PL/EN: F6 clicks, persistence, HUD settings, subtitles and fallback OK");
+}
+
+static void standaloneMap(const fs::path& gui) {
+    auto scene=g3::worldData(gui.parent_path(),nullptr,false);
+    assert(scene.indexPath.empty() && scene.grids.empty() && scene.buildings.empty());
+    assert(scene.tiles.contains("g3_map_world") && scene.stands.size()>30);
+    Modules modules;
+    assert(modules.load(MapTab,fs::absolute(L"../../Adanos-ItemMap/build/ItemMap.dll")));
+    assert(modules.features.map && !modules.features.locator);
+    Controls ui;
+    ui.panel=Panel::Map;
+    ui.filter=AllItems;
+    Options options(fs::absolute(L"ItemMap.ini").c_str());
+    Reader reader(GetCurrentProcess());
+    reader.player=Vec3{};
+    reader.items.push_back({{-1100,22,650},Food,"it_apple"});
+    Camera camera{};
+    HWND mock=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,-2000,0,1280,720,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    assert(mock);
+    {
+        auto loaded=std::move(scene);
+        scene={};
+        Hud hud(scene,gui,ui,modules.features);
+        scene=std::move(loaded);
+        hud.prepareIcons();
+        assert(hud.draw(mock,reader,options,&camera));
+        auto apple=onMap(reader.items[0].position);
+        assert(mapDisplay);
+        int px=ui.map.x+int(apple.u*ui.map.size),py=ui.map.y+int(apple.v*ui.map.size);
+        for (auto category:{Food,RarePlant}) {
+            reader.items[0].category=category;
+            ++reader.itemRevision;
+            for (unsigned size:{24u,72u}) {
+                (*mapDisplay)[MapIconSize]=size;
+                ui.chooseTarget(px+(category==Food ? 10 : 30),py);
+                assert(hud.draw(mock,reader,options,&camera));
+                assert(ui.target && ui.target->object==(size==72));
+            }
+        }
+        reader.items[0].category=Food;
+        ++reader.itemRevision;
+        (*mapDisplay)[MapIconSize]=24;
+        ui.chooseTarget(px,py);
+        assert(hud.draw(mock,reader,options,&camera));
+        assert(ui.target && ui.target->object && ui.target->name==tr(L"Jabłko",L"Apple") && ui.target->point.y==22);
+        auto marker=waypointMarker(*ui.target,reader,scene);
+        assert(marker);
+        const auto initial=englishUI;
+        for (bool english:{!initial,initial}) {
+            englishUI=english;
+            refreshLanguage(gui.parent_path().parent_path()/L"Adanos",modules,scene,ui,marker);
+            assert(ui.target->name==(english ? L"Apple" : L"Jabłko"));
+            assert(ui.target->object && ui.target->distance(marker->position)==0);
+            assert(scene.labels.at("@afb494ac7a569f40b12c6aebf0a0d2d6")==scene.labels.at("it_potion_health"));
+            ui.chooseTarget(px+60,py);
+            assert(hud.draw(mock,reader,options,&camera));
+            assert(ui.target && !ui.target->object && ui.target->name==(english ? L"Destination" : L"Cel podróży"));
+            ui.chooseTarget(px,py);
+            assert(hud.draw(mock,reader,options,&camera));
+            assert(ui.target && ui.target->object);
+        }
+        puts("Live language switch: map DLL, aliases and active destination OK");
+        hud.hide();
+    }
+    ui.clearTarget();
+    scene.tiles.erase("g3_map_world");
+    reader.items[0].position={4200,13,-4100};
+    ++reader.itemRevision;
+    auto area=MapArea::fit(reader,*reader.player);
+    auto p=area.project(reader.items[0].position);
+    assert(p.u<1 && p.v<1 && area.step(640)>0);
+    {
+        Hud hud(scene,gui,ui,modules.features);
+        assert(hud.draw(mock,reader,options,&camera));
+        int x=ui.map.x+int(p.u*ui.map.size),y=ui.map.y+int(p.v*ui.map.size);
+        ui.chooseTarget(x,y);
+        assert(hud.draw(mock,reader,options,&camera));
+        assert(ui.target && ui.target->object && ui.target->point.x==4200);
+        ui.filter=Chest;
+        ui.chooseTarget(x,y);
+        assert(hud.draw(mock,reader,options,&camera));
+        assert(ui.target && !ui.target->object && ui.target->distance(reader.items[0].position)<12);
+        assert(ui.target->name==tr(L"Cel podróży",L"Destination"));
+        ui.filter=AllItems;
+        ui.mouseWheel(x,y,120);
+        ui.chooseTarget(x,y);
+        assert(hud.draw(mock,reader,options,&camera));
+        assert(ui.zoom==2 && ui.target && ui.target->object);
+        hud.hide();
+    }
+    DestroyWindow(mock);
+    printf("Standalone map DLL: %s names, grid, filters, zoom and pins OK\n",englishUI ? "English" : "Polish");
+}
+
 static void offlineTests(const char* gui) {
     assert(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)));
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token{};
     assert(Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok);
     {
-        Scenery scene;
-        assert(scene.load(fs::path(gui).parent_path().parent_path()/L"Adanos"/L"VobLocator.dat"));
-        if (!scene.terrain.empty()) {
-            auto y=scene.ground({-2.915f,0,-2.043f});
+        testLanguages();
+        selectLanguage(fs::path(gui).parent_path().parent_path()/L"Adanos");
+        printf("Detected language for this installation: %s\n",englishUI ? "English" : "Polish");
+        englishUI=false;
+        testLocatorData(gui,true);
+        for (bool english:{false,true}) {
+            englishUI=english;
+            assert(std::wstring_view(rows[Range].label.get())==(english ? L"Range" : L"Zasięg"));
+            assert(std::wstring_view(styles[Food].name.get())==(english ? L"Food" : L"Żywność"));
+            assert(std::wstring_view(lootLabel(LootNotice::Empty))==(english ? L"Loot • nothing to collect" : L"Loot • brak łupu"));
+            assert(rateText(15)==(english ? L"×1.5" : L"×1,5"));
+            standaloneMap(gui);
+        }
+        englishUI=false;
+        auto scene=testLocatorData(gui,false);
+        g3::MapTerrain terrain;
+        auto start=GetTickCount64();
+        terrain.load(fs::path(gui).parent_path(),nullptr);
+        printf("Native terrain: %zu cells, %llu ms\n",terrain.size(),GetTickCount64()-start);
+        assert(terrain.size()>500);
+        {
+            auto y=terrain.ground({-2.915f,0,-2.043f});
             assert(y && std::abs(*y+1.88f)<.2f);
-            assert(!scene.ground({9000,0,9000}));
+            assert(!terrain.ground({9000,0,9000}));
+            Waypoint pin{{-2.915f,100,-2.043f},L"test",true};
+            terrain.place(pin);
+            assert(pin.point.y==100);
+            pin.object=false;
+            terrain.place(pin);
+            assert(pin.point.y==*y);
             auto ardea=std::count_if(scene.stands.begin(),scene.stands.end(),
                 [](const auto& s){return s.point.squared()<50*50;});
             assert(ardea>=5 && scene.tiles.contains("it_book"));
@@ -744,11 +1333,7 @@ static void offlineTests(const char* gui) {
         mapMouse(scene);
         assert(scene.tiles.size()>500 && scene.buildings.size()>100);
         assert(scene.tiles.contains("it_chest_normal"));
-        if (!scene.traits.empty()) {
-            assert(scene.traits.at("it_apple").use==19 && !scene.traits.at("it_apple").bonus);
-            assert(scene.aliases.at("@afb494ac7a569f40b12c6aebf0a0d2d6")=="it_potion_health");
-            if (scene.traits.contains("it_apm_counter")) assert(scene.traits.at("it_apm_counter").use!=19);
-        }
+        if (scene.traits.contains("it_apm_counter")) assert(scene.traits.at("it_apm_counter").use!=19);
         Atlas atlas(scene,gui);
         Gdiplus::Bitmap target(1440,900,PixelFormat32bppPARGB);
         Gdiplus::Graphics g(&target);
@@ -775,14 +1360,15 @@ static void offlineTests(const char* gui) {
         opts.values[ItemFrame]=1;
         assert(opts.framed(Plant) && !opts.framed(Item));
         opts.values[ItemFrame]=2;
-        assert(opts.framed(Weapon) && !opts.framed(Chest) && !opts.framed(Npc));
+        assert(opts.framed(Weapon) && !opts.framed(Chest));
         opts.values[ItemFrame]=0;
         assert(!opts.framed(Plant));
-        opts.values[NpcFrame]=1;
-        assert(opts.framed(Hostile) && opts.framed(Friendly) && opts.framed(Companion));
-        assert(!opts.framed(Corpse) && !opts.framed(Npc) && !opts.framed(Unfriendly));
-        opts.values[NpcFrame]=0;
-        assert(!opts.framed(Hostile) && !opts.framed(Friendly) && !opts.framed(Companion));
+        for (unsigned enabled:{1u,0u}) {
+            opts.values[NpcFrame]=enabled;
+            for (auto kind:{Npc,Friendly,Companion,Unfriendly,Hostile})
+                assert(opts.framed(kind)==bool(enabled));
+            assert(!opts.framed(Corpse));
+        }
         opts.values[ItemFrame]=1;
         g.Clear(Gdiplus::Color(0,0,0,0));
         itemSlot(g,60,60,44,178);
@@ -796,13 +1382,38 @@ static void offlineTests(const char* gui) {
         Reader world(GetCurrentProcess());
         world.items={{{-30,-2,13},Gold,"it_gold"},{{-1600,10,1100},Chest,"it_chest_normal"}};
         Camera camera{{1,0,0,0, 0,1,0,0, 0,0,0,1, -2,-1,.2f,3}};
-        assert(std::wstring_view(offscreenDirection(camera,{0,0,-90}))==L"Za Tobą");
-        assert(std::wstring_view(offscreenDirection(camera,{-80,0,90}))==L"W lewo");
+        auto behind=edgeArrow(camera,{0,0,-90},2560,1440);
+        assert(behind.x==1280 && behind.y>1100 && behind.y<1210 && behind.dy==1);
+        auto left=edgeArrow(camera,{-80,0,0},2560,1440);
+        assert(left.x==36 && left.y==720 && left.dx==-1);
+        auto front=edgeArrow(camera,{0,0,90},2560,1440);
+        assert(front.x==1280 && front.y==78 && front.dy==-1);
+        auto diagonal=edgeArrow(camera,{-80,0,-90},2560,1440);
+        assert(diagonal.x<1280 && diagonal.y==behind.y && diagonal.dx<0 && diagonal.dy>0);
         auto tilted=camera;
         tilted.m[7]=.8f;
         tilted.m[11]=.6f;
-        assert(std::wstring_view(offscreenDirection(tilted,{80,40,90}))==L"W prawo");
+        auto right=edgeArrow(tilted,{80,40,0},2560,1440);
+        assert(right.x==2560-left.x && right.y==720 && right.dx==1);
+        auto rotated=Camera{{0,0,0,1, 0,1,0,0, -1,0,0,0, 0,0,.2f,0}};
+        assert(edgeArrow(rotated,{0,0,90},2560,1440).x==left.x);
+        puts("Waypoint arrows: left, right, ahead, behind, diagonal and camera rotation OK");
         mapWindow(scene,gui,world,camera,opts);
+        for (bool english:{false,true}) {
+            englishUI=english;
+            Controls menu;
+            menu.available=(1u<<TabCount)-1;
+            for (int tab=0;tab<TabCount;++tab) {
+                menu.tab=Plugin(tab);
+                menu.selected=0;
+                do {
+                    panels.settings(g,900,opts,menu,true,true);
+                    menu.selected=menu.settings.end;
+                } while (menu.selected<menu.settings.count());
+            }
+        }
+        englishUI=false;
+        puts("F6 render: all tabs and pages in PL and EN OK");
         panels.settings(g,900,opts,ui,true,true);
         auto chestPoint=onMap(world.items[1].position);
         auto chestPixel=[&] {
@@ -898,13 +1509,6 @@ static void offlineTests(const char* gui) {
         assert(ui.zoom==8 && ui.panX>0);
         panels.map(g,1440,900,ui,world,camera,atlas,opts,scene);
         assert(g.GetLastStatus()==Gdiplus::Ok);
-        unsigned hits=0;
-        for (const auto& building:scene.buildings) {
-            auto a=building.low, b=building.high;
-            if (building.blocks(a,b,std::sqrt((b-a).squared()),scene.grids[building.grid])) ++hits;
-        }
-        printf("Building diagonals blocked %u / %zu\n",hits,scene.buildings.size());
-        assert(hits>scene.buildings.size()/2);
     }
     Gdiplus::GdiplusShutdown(token);
     CoUninitialize();

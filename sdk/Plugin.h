@@ -3,6 +3,12 @@
 #include "AdanosProfile.h"
 
 namespace adanos {
+#ifdef ADANOS_PLUGIN
+extern "C" __declspec(dllexport) inline void SetAdanosLanguageV1(unsigned english) {
+    englishUI=english!=0;
+}
+#endif
+
 class Hud;
 class Reader;
 struct Camera;

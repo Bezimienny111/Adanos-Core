@@ -1,18 +1,45 @@
 #pragma once
 
 #include "Hud.h"
+#include "LanguageSettings.h"
 #include "DistanceKeys.h"
 #include "Version.h"
 #include "Modules.h"
+#include "MapTerrain.h"
 #include <dwmapi.h>
 #include <bit>
 #include <filesystem>
 #include <fstream>
+#include <future>
 
 namespace adanos {
 namespace fs=std::filesystem;
+inline HudSurface gameSurface;
 
 static bool down(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
+
+inline const wchar_t* lootLabel(LootNotice notice) {
+    switch (notice) {
+    case LootNotice::Active: return L"AutoLoot";
+    case LootNotice::Hands: return tr(L"Loot • zajęte ręce",L"Loot • hands full");
+    case LootNotice::Combat: return tr(L"Loot • walka",L"Loot • in combat");
+    case LootNotice::Transformed: return tr(L"Loot • przemiana",L"Loot • transformed");
+    case LootNotice::Nearby: return tr(L"Loot • NPC w pobliżu",L"Loot • NPC nearby");
+    case LootNotice::Once: return tr(L"Loot • zebrano",L"Loot • collected");
+    case LootNotice::Empty: return tr(L"Loot • brak łupu",L"Loot • nothing to collect");
+    case LootNotice::Error: return tr(L"Loot • sprawdź konfigurację",L"Loot • check settings");
+    case LootNotice::Waiting: return tr(L"Loot • gra wstrzymana",L"Loot • game paused");
+    case LootNotice::Snapshot: return tr(L"Loot • brak danych gracza",L"Loot • no player data");
+    case LootNotice::Busy: return tr(L"Loot • trwa interakcja",L"Loot • interacting");
+    case LootNotice::Focus: return tr(L"Loot • brak kontroli",L"Loot • no player control");
+    case LootNotice::Incapacitated: return tr(L"Loot • bohater nieaktywny",L"Loot • hero inactive");
+    case LootNotice::Objects: return tr(L"Loot • brak danych świata",L"Loot • no world data");
+    case LootNotice::Hidden: return tr(L"Loot • poza widokiem",L"Loot • out of view");
+    case LootNotice::Refused: return tr(L"Loot • nie zebrano",L"Loot • not collected");
+    case LootNotice::Disabled: return tr(L"AutoLoot wyłączony",L"AutoLoot disabled");
+    default: return L"";
+    }
+}
 
 // Use the game's own Escape handling. Never force the simulation clock,
 // suspend a thread or send input to the currently focused application.
@@ -86,11 +113,33 @@ public:
     }
 };
 
+// Full-world markers disappear from Reader when the map closes.
+inline std::optional<Marker> waypointMarker(const Waypoint& target,const Reader& reader,const Scenery& scene) {
+    if (target.object) {
+        for (const auto& marker:reader.items)
+            if ((marker.position-target.point).squared()==0 && marker.mapTitle(scene)==target.name) return marker;
+    }
+    return std::nullopt;
+}
+
+inline void refreshLanguage(const fs::path& dir,const Modules& modules,Scenery& scene,
+                            Controls& ui,const std::optional<Marker>& targetMarker) {
+    modules.updateLanguage();
+    if (modules.features.map || modules.features.locator)
+        g3::loadLabels(scene,dir.parent_path()/L"Data",false);
+    if (!ui.target) return;
+    if (!ui.target->object) ui.target->name=tr(L"Cel podróży",L"Destination");
+    else if (targetMarker) ui.target->name=targetMarker->mapTitle(scene);
+}
+
 static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) {
+    selectLanguage(dir);
+    std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+        <<"Adanos Core | Language="<<(englishUI ? "English" : "Polish")<<'\n';
     Modules modules;
     modules.discover(dir);
     auto features=modules.features;
-    if (!features.mask()) return;
+    if (!modules.mask()) return;
     Reader reader(process);
     Options options((dir/L"VobLocator.ini").c_str());
     Options mapConfig((dir/L"ItemMap.ini").c_str(),&options);
@@ -100,22 +149,66 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
     modules.settings.load(options.path.c_str());
     modules.settings.load(options.timePath.c_str(),options.fpsPath.c_str());
     options.loadMetrics();
+    options.loadFrameStyle();
+    mapConfig.loadMapDisplay();
+    if (trailConfig)
+        trailConfig->enabled=GetPrivateProfileIntW(L"Main",L"GoldenTrail",1,mapConfig.path.c_str())!=0;
+    if (modules.experience) options.loadExperience((dir/L"ExperienceBar.ini").c_str());
+    if (modules.utilities) options.loadUtilities((dir/L"UIUtilities.ini").c_str());
+    if (modules.loot) {
+        loadLoot((dir/L"AutoQuickLoot.ini").c_str());
+        for (auto k:{LootToggle,LootOnce}) {
+            if ((features.map && options[k]==mapConfig.mapKey) || (features.time && options[k]==options[Shortcut]) ||
+                (k==LootOnce && options[k]==options[LootToggle])) (*lootConfig)[k]=0;
+        }
+    }
     modules.enable();
     Scenery scene;
-    if ((features.map || features.locator) && !scene.load(dir/L"VobLocator.dat")) scene={};
+    g3::MapTerrain terrain;
+    const auto dataStart=GetTickCount64();
+    const auto folder=dir.parent_path()/L"Data";
+    std::atomic<bool> loadingTerrain=false;
+    std::future<Scenery> loading;
+    if (features.map || features.locator) {
+        // Publish the index to the HUD only when all readers have finished.
+        loading=std::async(std::launch::async | std::launch::deferred,[&] {
+            auto result=g3::worldData(folder,stop,features.locator!=nullptr || trailConfig);
+            if (features.map && WaitForSingleObject(stop,0)==WAIT_TIMEOUT) {
+                loadingTerrain=true;
+                terrain.load(folder,stop);
+            }
+            return result;
+        });
+    }
     Controls ui;
-    ui.available=features.mask();
+    std::optional<Marker> targetMarker;
+    ui.available=modules.mask();
     ui.mapOptionsFile=&mapConfig;
     mapConfig.mapKey=ui.mapKey(options);
     if (!ui.installed(ui.tab)) ui.nextTab(1);
     PanelPause pause(reader);
-    Hud hud(scene,dir.parent_path()/L"Data"/L"gui.pak",ui,features,owner);
+    Hud hud(scene,folder/L"gui.pak",ui,features,owner,modules.experience,modules.utilities);
+    hud.focusDraw=modules.focusDraw;
     locator::Toggle toggle{features.locator!=nullptr,false};
     locator::DistanceKeys keys;
     ULONGLONG nextCounter=0;
+    bool integrated=false;
+    const wchar_t* lastNotice=nullptr;
+    const bool allowGpu=GetPrivateProfileIntW(L"HUD",L"DirectX12",1,(dir/L"AdanosCore.ini").c_str())!=0;
+    ULONGLONG nextStats=0;
+    HudValues stats;
     CameraPacing pacing;
+    Vec3 lastMapPosition{};
     ULONGLONG scan=0, items=0, actors=0, nextPanel=0;
     const auto pid=GetProcessId(process);
+    bool loggedSubmit=false;
+    unsigned loggedBoost=10;
+    LootNotice loggedLoot=LootNotice::None;
+    bool loggedActive=false,loggedPoseOnly=false;
+    ULONGLONG nextTimeLog=0;
+    MenuState trailWorld{};
+    bool guiding=false;
+    ULONGLONG nextTrailFrame=0,nextIcons=0;
     DWORD wait=1;
     while (WaitForSingleObject(stop,wait)==WAIT_TIMEOUT) {
         const auto previousPanel=ui.panel;
@@ -128,17 +221,102 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
             DispatchMessageW(&msg);
         }
         const auto now=GetTickCount64();
-        if (features.counter && now>=nextCounter) {
-            features.counter(owner,modules.settings.visible!=0,modules.boost.load());
-            nextCounter=now+100;
-        }
         HWND game=hud.foregroundGame();
         DWORD foreground=0;
-        GetWindowThreadProcessId(game,&foreground);
+        const DWORD windowThread=GetWindowThreadProcessId(game,&foreground);
         const bool playing=foreground==pid && !IsIconic(game);
+        if (features.time || modules.loot)
+            modules.gameThread=playing ? windowThread : 0;
+        if (features.time) {
+            if (!playing) modules.boost=10;
+            const auto speed=modules.boost.load();
+            const bool submit=modules.timeOnSubmit;
+            if (playing && now>=nextTimeLog && (submit!=loggedSubmit || speed!=loggedBoost)) {
+                std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                    <<"TimeMultiplier | "<<(submit ? "submit" : "present")<<" | x"<<speed*.1<<'\n';
+                loggedSubmit=submit;
+                loggedBoost=speed;
+                nextTimeLog=now+1000;
+            }
+        }
+        gameSurface.requested=allowGpu && playing ? game : nullptr;
+        // Some window modes stop presenting while our panel owns the mouse.
+        const bool inFrame=allowGpu && playing && gameSurface.connected==game &&
+                           now<gameSurface.lastPresent.load()+750;
+        const bool routeChanged=integrated!=inFrame;
+        if (routeChanged) {
+            integrated=inFrame;
+            hud.route(integrated ? &gameSurface : nullptr);
+            if (playing) std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                <<(integrated ? "HUD | output D3D12\n" : "HUD | output Windows\n");
+            nextCounter=nextPanel=0;
+            if (modules.fpsText) modules.fpsText(integrated);
+        }
+        if (loading.valid()) {
+            if (loading.wait_for(std::chrono::milliseconds(0))==std::future_status::timeout) {
+                if (playing && features.locator && options[Status]) {
+                    const auto* notice=loadingTerrain
+                        ? tr(L"VobLocator    |    Wczytywanie terenu…",L"VobLocator    |    Loading terrain…")
+                        : tr(L"VobLocator    |    Skanowanie danych świata…",L"VobLocator    |    Scanning world data…");
+                    if (notice!=lastNotice || hud.needsRefresh(game)) {
+                        if (!hud.draw(game,reader,options,nullptr,{},notice)) hud.hide();
+                        lastNotice=notice;
+                    }
+                } else hud.hide();
+                wait=100;
+                continue;
+            }
+            scene=loading.get();
+            if (WaitForSingleObject(stop,0)!=WAIT_TIMEOUT) return;
+            hud.prepareIcons();
+            hud.hide();
+            std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                <<(features.map ? "ItemMap" : "VobLocator")<<" | Data: "<<scene.traits.size()<<" templates, "<<scene.labels.size()
+                <<" label keys, "<<scene.tiles.size()<<" icon keys, "<<scene.buildings.size()<<" buildings, "
+                <<scene.stands.size()<<" stands, "<<terrain.size()<<" terrain cells, "
+                <<GetTickCount64()-dataStart<<" ms\n";
+        }
+        bool counterChanged=false;
+        if ((features.counter || modules.loot) && now>=nextCounter) {
+            if (features.counter) features.counter(owner,modules.settings.visible!=0,modules.boost.load());
+            std::wstring text;
+            if (integrated && modules.fpsText) text=modules.fpsText(true);
+            if (modules.loot) {
+                const auto notice=lootConfig->notice.load();
+                const bool active=options[LootActive]!=0;
+                const auto* label=lootLabel(notice);
+                if (active!=loggedActive || notice!=loggedLoot) {
+                    char message[128]{};
+                    WideCharToMultiByte(CP_UTF8,0,label,-1,message,sizeof(message),nullptr,nullptr);
+                    std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                        <<"AutoQuickLoot | "<<(modules.timeOnSubmit ? "submit" : "present")
+                        <<" | active="<<active<<" | "<<message<<'\n';
+                    loggedLoot=notice;
+                    loggedActive=active;
+                }
+                if (options[LootStatus] && ui.panel==Panel::None && (*label || active)) {
+                    if (!text.empty()) text+=L"    |    ";
+                    if (active && notice!=LootNotice::Active) text+=L"AutoLoot  ";
+                    text+=label;
+                }
+            }
+            counterChanged=hud.counter!=text;
+            if (counterChanged) hud.counter=std::move(text);
+            nextCounter=now+100;
+        }
         const bool shift=down(VK_SHIFT), ctrl=down(VK_CONTROL);
         if (playing && !ui.binding && ctrl && shift && down(VK_END)) return;
-        input=ui.poll(options,playing,shift,ctrl) || input;
+        input=ui.poll(options,playing,shift,ctrl) || input || routeChanged || counterChanged;
+        if (languageMenu.requested) {
+            if (applyLanguageRequest(dir)) {
+                refreshLanguage(dir,modules,scene,ui,targetMarker);
+                std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                    <<"Adanos Core | Language="<<(englishUI ? "English" : "Polish")<<'\n';
+                nextCounter=0;
+            }
+            input=true;
+        }
+        if (modules.loot) lootConfig->blocked=!playing || ui.panel!=Panel::None;
         // App::openPage recaptures the mouse only if its window is foreground.
         if (previousPanel!=Panel::None && ui.panel==Panel::None) hud.hide();
         if (playing) {
@@ -158,12 +336,34 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
             hud.hide();
         }
         ui.showMarkers=toggle.active;
+        if (guiding && (!ui.target || !playing || !trailConfig->enabled)) {
+            trailConfig->clear(!trailConfig->enabled);
+            guiding=false;
+            trailWorld={};
+        }
+        const bool xp=modules.experience && options.showExperience();
+        const bool bars=modules.utilities && options.showUtilities();
+        const bool focus=modules.focusDraw && options[UiEnabled] && options[UiFocus];
+        const bool active=playing && ui.panel==Panel::None && (xp || bars || focus);
+        const bool sampleStats=active && now>=nextStats;
+        bool statsChanged=false;
+        if (!active) {
+            stats={};
+            nextStats=0;
+        } else if (sampleStats) {
+            auto sample=reader.hudValues(game,xp,bars,focus);
+            statsChanged=sample!=stats;
+            stats=sample;
+            nextStats=now+(focus ? 25 : bars ? 75 : 125);
+        }
         if (!playing || (!toggle.active && !ui.target && ui.panel==Panel::None)) {
             nextPanel=0;
             pacing.reset();
-            hud.hide();
+            if (!stats && hud.counter.empty()) hud.hide();
+            else if ((statsChanged || input || (sampleStats && hud.needsRefresh(game))) && (game!=hud.foregroundGame() ||
+                     !hud.draw(game,reader,options,nullptr,stats))) hud.hide();
             keys.blocked=true;
-            wait=playing ? 25 : 100;
+            wait=playing ? (focus ? 12 : 25) : 100;
             continue;
         }
         wait=0;
@@ -183,6 +383,8 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         const bool map=ui.panel==Panel::Map;
         if (map && ui.paused && now>=actors) reader.refreshPlayer();
         const bool playerMap=map && ui.paused && reader.player.has_value();
+        const auto* waitingNotice=tr(L"VobLocator    |    Oczekiwanie na świat gry…",
+                                     L"VobLocator    |    Waiting for game world…");
         const bool needActors=!map && toggle.active && (options[Characters] ||
             std::any_of(options.values+Filters+int(Npc),std::end(options.values),[](unsigned v){return v!=0;}));
         if (!playerMap && (!addr.view || !addr.objects || !addr.app || (needActors && !addr.actors)) && now>=scan) {
@@ -192,10 +394,17 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
             if (waiting && addr.view && addr.objects) items=actors=0;
             if (!done && (!addr.view || !addr.objects)) {
                 scan=0;
+                const bool showWaiting=toggle.active && options[Status] && !map;
+                if ((sampleStats && stats) || input || (showWaiting && (lastNotice!=waitingNotice || hud.needsRefresh(game)))) {
+                    if (game!=hud.foregroundGame() || !hud.draw(game,reader,options,nullptr,stats,waitingNotice))
+                        hud.hide();
+                } else if (statsChanged && hud.counter.empty()) hud.hide();
+                lastNotice=waitingNotice;
                 pacing.waitForChange();
                 continue;
             }
         }
+        lastNotice=nullptr;
         Camera camera{};
         if (playerMap && now>=actors && reader.view(camera)) ui.heading=camera.axis(3);
         auto revision=reader.itemRevision;
@@ -211,8 +420,14 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
             items=now+(playerMap ? 3000 : map ? 650 : 175);
         }
         if (ready && now>=actors) {
-            if (needActors) reader.refreshActors(now,camera.eye(),options[Range]*.01f+5,options[EnemyCenter]!=0);
-            else {
+            if (needActors) {
+                auto poseOnly=reader.refreshActors(now,camera.eye(),options[Range]*.01f+5,options[EnemyCenter]!=0);
+                if (poseOnly && !loggedPoseOnly && features.locator) {
+                    loggedPoseOnly=true;
+                    std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
+                        <<"VobLocator | live NPCs with active=0 before filters: "<<poseOnly<<'\n';
+                }
+            } else {
                 reader.people.clear();
                 reader.blockers.clear();
                 if (!playerMap) reader.refreshPlayer();
@@ -222,33 +437,81 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         // Refresh the camera after the slower world reads, right before rendering.
         if (ready && updating && !playerMap)
             ready=reader.view(camera);
+        if (!ready && guiding) {
+            trailConfig->clear(false);
+            guiding=false;
+        }
         if (ready && !map) {
             ui.heading=camera.axis(3);
-            if (ui.target && reader.player && ui.target->distance(*reader.player)<3.f)
-                ui.clearTarget();
+            if (ui.target && reader.player) {
+                const bool closeToTarget=ui.target->distance(*reader.player)<3.f;
+                if (trailConfig && trailConfig->enabled) {
+                    if (updating || !guiding) {
+                        auto state=reader.menuState(game);
+                        if (trailWorld.app && state.app && !state.sameWorld(trailWorld)) {
+                            ui.clearTarget();
+                        } else if (state.canToggle && !state.paused && !state.page) {
+                            trailWorld=state;
+                            guiding=true;
+                            const bool atEnd=trailConfig->update(dir.c_str(),*reader.player,ui.target->point);
+                            if (closeToTarget && atEnd && std::abs(ui.target->point.y-reader.player->y)<2.f)
+                                ui.clearTarget();
+                        } else if (guiding) {
+                            trailConfig->clear(false);
+                            guiding=false;
+                        }
+                    }
+                } else if (closeToTarget) ui.clearTarget();
+            } else if (guiding) {
+                trailConfig->clear(false);
+                guiding=false;
+            }
         }
         if (map && ready) {
-            const auto hero=onMap(reader.player ? *reader.player : camera.eye());
-            const float scale=float(ui.map.size*ui.zoom);
+            const auto position=reader.player.value_or(camera.eye());
             if (!input && now<nextPanel && revision==reader.itemRevision && hadPlayer==reader.player.has_value()
-                && std::abs(hero.u-ui.map.hero.u)*scale<.5f && std::abs(hero.v-ui.map.hero.v)*scale<.5f) {
+                && position.x==lastMapPosition.x && position.z==lastMapPosition.z) {
                 wait=16;
                 continue;
             }
+            lastMapPosition=position;
             nextPanel=now+1000;
         }
         const bool follow=ready && ui.panel==Panel::None && options[CameraSync];
+        // Only refresh visibility and sprite artwork here. Present tracks motion independently.
+        if (follow && integrated && modules.lateLocator && !ui.target) {
+            if (!input && !updating && !statsChanged && now<nextIcons) {
+                pacing.waitForChange();
+                continue;
+            }
+            nextIcons=now+16;
+        }
+        const bool animate=guiding && !(integrated && modules.lateTrail) && now>=nextTrailFrame;
+        if (animate) nextTrailFrame=now+16;
         if (!follow) pacing.reset();
-        else if (!pacing.changed(camera,updating || input)) {
+        else if (!pacing.changed(camera,updating || input || statsChanged || animate)) {
             pacing.waitForChange();
             continue;
         }
-        if (game!=hud.foregroundGame() || !hud.draw(game,reader,options,ready ? &camera : nullptr)) {
+        const bool picking=map && ui.request.has_value();
+        const wchar_t* notice=nullptr;
+        if (!ready) notice=waitingNotice;
+        else if (needActors && !addr.actors)
+            notice=tr(L"VobLocator    |    Wyszukiwanie NPC…",L"VobLocator    |    Finding NPCs…");
+        if (game!=hud.foregroundGame() || !hud.draw(game,reader,options,ready ? &camera : nullptr,stats,notice)) {
             pacing.reset();
             hud.hide();
             wait=100;
-        } else if (map) wait=16;
-        else if (!ready) wait=250;
+        } else if (map) {
+            if (picking && !ui.request && ui.target) {
+                targetMarker=waypointMarker(*ui.target,reader,scene);
+                terrain.place(*ui.target);
+                if (guiding) trailConfig->clear(false);
+                guiding=false;
+                trailWorld={};
+            }
+            wait=16;
+        } else if (!ready) wait=250;
         else if (!follow && FAILED(DwmFlush())) wait=8;
     }
 }

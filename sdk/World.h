@@ -91,11 +91,11 @@ struct Pose {
     uint32_t id;
     float matrix[16];
     uint8_t gap[108];
-    uint8_t attitude, party, reserved[2];
+    uint8_t attitude, party, lootable, reserved;
     float height;
     Vec3 offset, ragdoll;
     uint8_t hasRagdoll;
-    uint8_t rest[55];
+    uint8_t rest[9], bodyMode, tail[45];
 
     Vec3 feet() const { return {matrix[12],matrix[13],matrix[14]}; }
     Vec3 anchor(bool dead,bool center=false) const {
@@ -114,7 +114,8 @@ struct Pose {
     }
 };
 static_assert(sizeof(Pose)==264 && offsetof(Pose,ragdoll)==196 &&
-              offsetof(Pose,attitude)==0xb0 && offsetof(Pose,party)==0xb1);
+              offsetof(Pose,attitude)==0xb0 && offsetof(Pose,party)==0xb1 &&
+              offsetof(Pose,lootable)==0xb2 && offsetof(Pose,bodyMode)==0xda);
 
 // App::heroUseRefused checks the flag in the point and the set of used entity IDs.
 struct HeroUsePoint {
@@ -241,13 +242,20 @@ struct Camera {
         const float u=-m[12]/x.squared(), v=-m[13]/y.squared(), w=-m[15];
         return {x.x*u+y.x*v+z.x*w, x.y*u+y.y*v+z.y*w, x.z*u+y.z*v+z.z*w};
     }
-    bool project(Vec3 p, int width, int height, int& x, int& y) const {
+    bool project(Vec3 p, int width, int height, float& x, float& y) const {
         const float w=axis(3).dot(p)+m[15];
         if (!(w > .15f)) return false;
         const float u=(axis(0).dot(p)+m[12])/w, v=(axis(1).dot(p)+m[13])/w;
         if (!(std::abs(u) < 1 && std::abs(v) < 1)) return false;
-        x=int((1+u)*.5f*width);
-        y=int((1-v)*.5f*height);
+        x=(1+u)*.5f*width;
+        y=(1-v)*.5f*height;
+        return true;
+    }
+    bool project(Vec3 p, int width, int height, int& x, int& y) const {
+        float u,v;
+        if (!project(p,width,height,u,v)) return false;
+        x=int(u);
+        y=int(v);
         return true;
     }
 };
