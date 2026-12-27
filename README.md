@@ -6,6 +6,11 @@
 
 ## Polski
 
+> [!WARNING]
+> **Masz już ReShade? Pobierz Core bez ReShade.** Zachowaj własne `dxgi.dll`, `ReShade.ini`, presety i folder `reshade-shaders`. Plik INI z Core Full wyłącza efekty graficzne. Jeśli nie wiesz, do czego należy istniejący `dxgi.dll`, nie zastępuj go.
+>
+> [**Jak zachować presety i włączyć efekty z wtyczkami →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-i-presety)
+
 ### Start VobLocatora w Core 0.1.23
 
 W lewym górnym rogu widać, kiedy Core skanuje dane świata, wczytuje teren dla ItemMapy lub czeka na dane z gry. Jeśli znaczniki NPC są włączone, może się też pojawić „Wyszukiwanie NPC…”. Po zakończeniu wraca zwykły licznik. Komunikaty można wyłączyć razem z licznikiem w F6 → VobLocator → Licznik w rogu.
@@ -27,13 +32,23 @@ Wspólna biblioteka dla Adanosa 1.3.1 (1e5bb572) na Windows x64. Wymaga ReShade 
 ## Instalacja gracza
 
 1. Zamknij grę. Wszystkie paczki rozpakowuj do folderu z `adanos.exe`. Zainstaluj tylko jeden wariant Core.
-2. Przy pierwszej instalacji wybierz **Core-Full**. Jeśli przy grze nie ma jeszcze ReShade ani innego pliku `dxgi.dll`, skopiuj z rozpakowanego folderu `ReShade` pliki `dxgi.dll` i `ReShade.ini` obok `adanos.exe`. Ustawienia ograniczają ReShade do ładowania dodatków. Gdy masz już zgodny ReShade, użyj **Core**. Zachowaj swoje ustawienia. W razie konfliktu z inną biblioteką DXGI przerwij instalację i sprawdź jej pochodzenie.
+2. **Masz już zgodny ReShade?** Użyj zwykłego **Core**. **Nie masz ReShade ani innego pliku `dxgi.dll`?** Użyj **Core Full** i skopiuj `dxgi.dll` i `ReShade.ini` z podfolderu `ReShade` obok `adanos.exe`. Jeżeli chcesz korzystać z efektów graficznych, przeczytaj [ReShade i presety](#reshade-i-presety).
 3. Przy przejściu z dawnego wydania wyłącz `VobLocator.addon64` i `AdanosFPS.addon64` przez dopisanie `.off` do nazw. Zachowaj `VobLocator.ini` oraz `VobLocator.dat`. Nie uruchamiaj dodatkowego programu VobLocator.exe.
 4. Rozpakuj wybrane wtyczki. Powinny trafić do `AdanosPlugins`. Core obsługuje VobLocator, ItemMap, AdanosFPS, TimeMultiplier, ExperienceBar, UIUtilities i AutoQuickLoot. Instaluj DLL tylko z zaufanego źródła. Pliki z końcówką `.ini.example` pokazują wartości domyślne. F6 zapisuje zmiany obok pliku gry.
 5. **ItemMapa i VobLocator** działają niezależnie od siebie. Core odczytuje dane przy starcie gry, bez Pythona i `VobLocator.dat`. Jeśli masz stary indeks, możesz go zachować na wypadek powrotu do wcześniejszej wersji. Od Core 0.1.14 i ItemMap 0.1.4 w F6 → ItemMapa możesz wyłączyć lub włączyć złoty ślad do celu wybranego PPM.
 6. Uruchom grę jak zwykle. **F6** otwiera ustawienia, **Tab** zmienia zakładkę, **Esc** zamyka okno lub anuluje przypisywanie klawisza. Menu otwiera się przy co najmniej jednej zgodnej DLL. Menu i mapa proszą grę o pauzę. Potwierdzenie pojawia się w stopce. Ctrl+Shift+End zatrzymuje moduły do ponownego uruchomienia gry.
 
 Aby wyłączyć moduł, przy zamkniętej grze zmień nazwę jego DLL, dopisując `.off`. Analogicznie wyłączysz cały zestaw przez zmianę nazwy `AdanosCore.addon64`. W razie problemów sprawdź `ReShade.log` i `AdanosPlugins.log`. Nieznany plik EXE blokuje uruchomienie modułów. Błąd weryfikacji interfejsu pojedynczej DLL pomija tylko ten moduł.
+
+### ReShade i presety
+
+1. **Zamknij grę** i zrób kopię plików ReShade, presetów i folderu `reshade-shaders` poza katalogiem gry.
+2. **Masz już ReShade 6.9.1 x64 z pełną obsługą dodatków** (*full add-on support*)? Rozpakuj zwykły **Core** obok `adanos.exe`. Zachowaj własne efekty i konfigurację.
+3. **Masz standardową wersję ReShade lub chcesz zacząć używać efektów?** Zainstaluj wariant *full add-on support* dla `adanos.exe` i DirectX 12, korzystając z [instalatora ReShade](https://reshade.me/). Zachowaj dotychczasowe ustawienia i wybierz potrzebne pakiety shaderów. Następnie użyj zwykłego **Core**. Sprawdziliśmy wersję 6.9.1 x64. Jeśli masz już tę wersję z Core Full, przejdź do punktu 4.
+4. **Masz Core Full i nie widzisz efektów?** Dostarczony `ReShade.ini` ogranicza działanie ReShade do dodatków. Przy zamkniętej grze przywróć własny plik INI z kopii albo usuń tylko wpis `MaxEffectRuntimes=0` z sekcji `[INSTALL]`. Jeśli efekt wymaga głębi, sprawdź też, czy **Generic Depth** jest włączony w zakładce **Add-ons**. Sama paczka Core Full nie zawiera shaderów ani presetów.
+5. Rozpakuj co najmniej jedną wtyczkę do folderu gry. Po restarcie otwórz menu ReShade (domyślnie **Home**), wybierz preset i sprawdź **Add-ons → Adanos Core**. **F6** otwiera ustawienia wtyczek. Jeśli masz ten sam skrót w ReShade, zmień go tam.
+
+Jeśli Core się nie ładuje, sprawdź `ReShade.log` i `AdanosPlugins.log`. Przy własnej ścieżce **Add-on search path** umieść w niej tylko jedną kopię `AdanosCore.addon64`. Folder `AdanosPlugins` pozostaje obok `adanos.exe`.
 
 ## Mnożnik czasu i generowanie klatek w Core 0.1.12
 
@@ -118,7 +133,7 @@ Od wersji 0.1.1 Core wykrywa dodatkowy eksport `GetAdanosMetricsV1` w AdanosFPS.
 
 ## Budowanie
 
-Wymagany jest MSVC 2022 x64 z Windows SDK. Uruchom w PowerShell ` .\build.ps1` albo `.\release.ps1`. Pierwszy skrypt kompiluje Core i testy rejestracji, drugi przygotowuje też ZIP Core i SDK. Opcjonalny argument `-ReShade 'ścieżka\ReShade64.dll'` tworzy dodatkowy wariant Full po sprawdzeniu SHA-256. Wyniki trafiają do `dist`. Źródłem biblioteki jest [ReShade](https://reshade.me/). [Licencja ReShade](ReShade-LICENSE.md) dotyczy tej biblioteki.
+Wymagany jest MSVC 2022 x64 z Windows SDK. Uruchom w PowerShell ` .\build.ps1` albo `.\release.ps1`. Pierwszy skrypt kompiluje Core i testy rejestracji, drugi przygotowuje też ZIP Core i SDK. Opcjonalny argument `-ReShade 'ścieżka\ReShade64.dll'` tworzy dodatkowy wariant Full po sprawdzeniu SHA-256. Wyniki trafiają do `dist`. Źródłem biblioteki jest [ReShade](https://reshade.me/). [Licencja ReShade](third_party/ReShade-LICENSE.md) dotyczy tej biblioteki.
 
 Plik `sdk/Plugin.h` definiuje GetAdanosPluginV1. Eksport ma nazwę C, a przekazywane struktury używają ABI C++ MSVC x64, C++20 i /MD. Zgodność wymaga użycia tego samego wydania SDK. Przy niezgodnej zmianie struktur lub sygnatur zmień numer ABI i eksport, odśwież SDK oraz przebuduj moduły. Core rozpoznaje ustalone nazwy DLL w Modules.h. Dodanie nowego typu wymaga jego obsługi w Core. Moduły mogą dostawać niezależne poprawki w ramach zgodnego API i profilu EXE.
 
@@ -127,6 +142,11 @@ Pierwsza kompilacja pobiera [zlib 1.4](https://zlib.net/) i [nagłówki ReShade 
 Testy poza grą wymagają siedmiu repozytoriów modułów DLL obok Core. Użyj `.\integration.ps1 -GameRoot 'D:\Gry\Gothic 3'`. Testy obejmują osobne uruchomienie Locatora i ItemMapy, mapę bez podkładu, wysokość terenu oraz współpracę modułów. Po zmianie silnika sprawdź [mapę funkcji](MAPA_ADANOSA.md).
 
 ## English
+
+> [!WARNING]
+> **Already using ReShade? Download Core without ReShade.** Keep your own `dxgi.dll`, `ReShade.ini`, presets and `reshade-shaders` folder. The INI supplied with Core Full disables graphics effects. If you don't know which program installed `dxgi.dll`, leave it in place.
+>
+> [**How to keep your presets and use effects with plugins →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-and-custom-effects)
 
 ### VobLocator startup in Core 0.1.23
 
@@ -140,6 +160,16 @@ Core loads Adanos plugins and provides the **F6** settings menu. This build supp
 2. **Existing compatible ReShade** — use **Core** and keep your own `dxgi.dll`, `ReShade.ini`, shaders and presets. **Fresh install** — use **Core-Full**. If the game folder has no ReShade installation or other DXGI wrapper, copy `dxgi.dll` and `ReShade.ini` from its ReShade subfolder next to the executable. Never overwrite an existing graphics wrapper or configuration.
 3. Check that `AdanosCore.addon64` is next to `adanos.exe`. Disable legacy `VobLocator.addon64` and `AdanosFPS.addon64` by appending `.off`. Keep your INI files. Extract each plugin so its DLL lands in `AdanosPlugins`. Install at least one plugin.
 4. Start Adanos normally. Press **F6** to open settings, **Tab** to change plugins and **Esc** to close. Changes are saved beside the game. Check the footer for pause confirmation. **Ctrl + Shift + End** stops the plugins for this session.
+
+### ReShade and custom effects
+
+1. **Close the game** and back up your ReShade files, presets and `reshade-shaders` folder outside the game directory.
+2. **Already using ReShade 6.9.1 x64 with full add-on support?** Extract **Core** next to `adanos.exe`. Keep your effects and settings.
+3. **Using standard ReShade or setting up effects for the first time?** Use the [ReShade installer](https://reshade.me/) with *full add-on support* for `adanos.exe` and DirectX 12. Keep your settings and select the shader packages you need. Then install **Core**. We tested 6.9.1 x64. If you already have this version from Core Full, go to step 4.
+4. **Installed Core Full and missing effects?** Its `ReShade.ini` runs add-ons only. With the game closed, restore your own INI from backup or remove just the `MaxEffectRuntimes=0` entry under `[INSTALL]`. For depth-based effects, also check that **Generic Depth** is enabled in **Add-ons**. Core Full does not include shaders or presets.
+5. Extract at least one plugin into the game folder. Restart the game, open ReShade (default **Home**), select your preset and check **Add-ons → Adanos Core**. **F6** opens plugin settings. If ReShade uses the same shortcut, rebind it in ReShade.
+
+If Core fails to load, check `ReShade.log` and `AdanosPlugins.log`. With a custom **Add-on search path**, put a single copy of `AdanosCore.addon64` there. Keep `AdanosPlugins` next to `adanos.exe`.
 
 ### NPC detection in Core 0.1.22
 
@@ -163,3 +193,15 @@ Update Core and the plugin DLLs together for a consistent translation. Check `Ad
 ### Building from source
 
 Use Visual Studio 2022 with the x64 C++ tools and Windows SDK. Run `.\build.ps1` in PowerShell. The build downloads and verifies zlib and the ReShade SDK on first use. Place all seven plugin repositories beside Core and run `.\integration.ps1 -GameRoot 'D:\Games\Gothic 3'` for offline tests. The SDK build exports `SetAdanosLanguageV1` for plugins. Use `tr` for runtime strings and `Localized` for static menu entries.
+
+## Licencja / License
+
+Własny kod projektu udostępniamy na [Mozilla Public License 2.0](https://github.com/Bezimienny111/Adanos-Core/blob/main/LICENSE). [Kod źródłowy](https://github.com/Bezimienny111/Adanos-Core) jest dostępny na GitHubie. Wybierz tag zgodny z numerem wydania.
+
+Original project code is licensed under the [Mozilla Public License 2.0](https://github.com/Bezimienny111/Adanos-Core/blob/main/LICENSE). Get the [source code](https://github.com/Bezimienny111/Adanos-Core) from the tag matching your release.
+
+Zależności zachowują własne licencje. / Third-party components retain their own licenses.
+
+- ReShade 6.9.1 · [BSD-3-Clause](https://github.com/Bezimienny111/Adanos-Core/blob/main/third_party/ReShade-LICENSE.md) · Copyright 2014 Patrick Mours
+- ReShade SDK headers · BSD-3-Clause OR MIT · Copyright 2021 Patrick Mours
+- zlib 1.4 · [Zlib](https://github.com/Bezimienny111/Adanos-Core/blob/main/third_party/zlib-LICENSE.txt) · Jean-loup Gailly, Mark Adler

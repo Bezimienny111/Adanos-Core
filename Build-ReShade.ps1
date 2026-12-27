@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 $archive='reshade-6.9.1.zip'
 if (!(Test-Path -LiteralPath $archive)) {
     Invoke-WebRequest -UseBasicParsing -Uri 'https://codeload.github.com/crosire/reshade/zip/refs/tags/v6.9.1' -OutFile $archive

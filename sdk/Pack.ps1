@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 function New-AdanosArchive {
     param([string]$Output,[string]$Name,[hashtable]$Files)
     Add-Type -AssemblyName System.IO.Compression

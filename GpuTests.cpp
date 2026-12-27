@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "GpuHud.h"
 #include <dxgi1_4.h>
 #include <cassert>

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "Runtime.h"
 #include "AddonHost.h"
 #include "GpuHud.h"

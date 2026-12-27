@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Read-only Adanos PE/COFF comparison. No code from the examined file runs."""
 import argparse
 import csv

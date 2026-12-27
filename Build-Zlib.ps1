@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Called from the x64 MSVC build directory. Link only the decoder into Core.
 $archive='zlib-1.4.tar.gz'
 if (!(Test-Path -LiteralPath $archive)) {

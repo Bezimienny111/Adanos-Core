@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "Runtime.h"
 #include "../Adanos-TimeMultiplier/TimeMultiplier.h"
 #include "../Adanos-ItemMap/ItemMap.h"

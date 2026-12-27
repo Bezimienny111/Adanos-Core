@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 param([Parameter(Mandatory)][string]$GameRoot,[switch]$SkipBuild)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$Name)
 $ErrorActionPreference='Stop'
 if (!$env:VSCMD_VER -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64') {

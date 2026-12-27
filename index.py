@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Build local atlas references and coarse line-of-sight grids from a Gothic 3 install."""
 from io import BytesIO
 from pathlib import Path

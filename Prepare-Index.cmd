@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: MPL-2.0
 setlocal
 if not exist "%~dp0..\Data\gui.pak" (
   echo Place this file next to adanos.exe.
