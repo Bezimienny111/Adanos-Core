@@ -11,6 +11,8 @@
 >
 > [**Jak zachować presety i włączyć efekty z wtyczkami →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-i-presety)
 
+[**🐞 Zgłoś błąd na Discordzie**](https://discord.gg/hP2g4MQS5T) · Podaj nazwę wtyczki i numery wersji gry, Core oraz wtyczki. Opisz, jak odtworzyć problem.
+
 ### Start VobLocatora w Core 0.1.23
 
 W lewym górnym rogu widać, kiedy Core skanuje dane świata, wczytuje teren dla ItemMapy lub czeka na dane z gry. Jeśli znaczniki NPC są włączone, może się też pojawić „Wyszukiwanie NPC…”. Po zakończeniu wraca zwykły licznik. Komunikaty można wyłączyć razem z licznikiem w F6 → VobLocator → Licznik w rogu.
@@ -147,6 +149,8 @@ Testy poza grą wymagają siedmiu repozytoriów modułów DLL obok Core. Użyj `
 > **Already using ReShade? Download Core without ReShade.** Keep your own `dxgi.dll`, `ReShade.ini`, presets and `reshade-shaders` folder. The INI supplied with Core Full disables graphics effects. If you don't know which program installed `dxgi.dll`, leave it in place.
 >
 > [**How to keep your presets and use effects with plugins →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-and-custom-effects)
+
+[**🐞 Report a bug on Discord**](https://discord.gg/hP2g4MQS5T) · Include your Adanos and Core versions, the plugin name and version, and steps to reproduce the issue.
 
 ### VobLocator startup in Core 0.1.23
 

@@ -6,6 +6,8 @@
 
 **Adanos 1.3.1 (1e5bb572) · Windows x64** · Zamknij grę przed instalacją. Każdy link poniżej pobiera bezpośrednio plik ZIP.
 
+[**🐞 Zgłoś błąd na Discordzie**](https://discord.gg/hP2g4MQS5T) · Podaj nazwę wtyczki i numery wersji gry, Core oraz wtyczki. Opisz, jak odtworzyć problem.
+
 ## 1. Wybierz jeden wariant Core
 
 > [!WARNING]
@@ -90,6 +92,8 @@ Zawiera nagłówki i skrypty potrzebne wyłącznie do tworzenia własnych wtycze
 ## English
 
 **Adanos 1.3.1 (1e5bb572) · Windows x64** · Close the game before installing. Each link below downloads a ZIP file directly.
+
+[**🐞 Report a bug on Discord**](https://discord.gg/hP2g4MQS5T) · Include your Adanos and Core versions, the plugin name and version, and steps to reproduce the issue.
 
 ## 1. Choose one Core package
 
