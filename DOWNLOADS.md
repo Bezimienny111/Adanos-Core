@@ -10,22 +10,24 @@
 
 ## 1. Wybierz jeden wariant Core
 
+**Core 0.1.24** naprawia minimalizację gry po otwarciu F6 lub F7 na pełnym ekranie oraz działanie VobLocatora przy włączonych cieniach RT. Przy aktualizacji z 0.1.23 pobierz zwykły Core i podmień tylko `AdanosCore.addon64`.
+
 > [!WARNING]
 > **Masz już ReShade? Pobierz Core bez ReShade.** Zachowaj własne `dxgi.dll`, `ReShade.ini`, presety i folder `reshade-shaders`. Plik INI z Core Full wyłącza efekty graficzne. Jeśli nie wiesz, do czego należy istniejący `dxgi.dll`, nie zastępuj go.
 >
 > [**Jak zachować presety i włączyć efekty z wtyczkami →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-i-presety)
 
-### Core Full 0.1.23
+### Core Full 0.1.24
 
 Zawiera Core i ReShade 6.9.1 z obsługą dodatków dla graczy, którzy nie mają jeszcze ReShade ani innego pliku `dxgi.dll` przy grze.
 
-[**Pobierz Adanos-Core-Full-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-Core-Full-0.1.23.zip)　·　[📖 **Pełny opis i ustawienia**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#polski)
+[**Pobierz Adanos-Core-Full-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-Core-Full-0.1.24.zip)　·　[📖 **Pełny opis i ustawienia**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#polski)
 
-### Core 0.1.23
+### Core 0.1.24
 
 Zawiera sam Core dla graczy, którzy mają już ReShade 6.9.1 x64 z pełną obsługą dodatków i chcą zachować swoje ustawienia.
 
-[**Pobierz Adanos-Core-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-Core-0.1.23.zip)　·　[📖 **Pełny opis i ustawienia**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#polski)
+[**Pobierz Adanos-Core-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-Core-0.1.24.zip)　·　[📖 **Pełny opis i ustawienia**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#polski)
 
 Rozpakuj wybrany ZIP do folderu z `adanos.exe`. **Tylko dla Core Full przy braku ReShade i pliku `dxgi.dll`** skopiuj jeszcze `dxgi.dll` i `ReShade.ini` z podfolderu `ReShade` obok `adanos.exe`. Jeśli masz już własne pliki ReShade, zachowaj je.
 
@@ -81,11 +83,11 @@ Uruchom Adanosa jak zwykle. **F6** otwiera ustawienia, gdzie możesz wybrać **A
 
 ## Dla twórców wtyczek
 
-### Adanos SDK 0.1.23
+### Adanos SDK 0.1.24
 
 Zawiera nagłówki i skrypty potrzebne wyłącznie do tworzenia własnych wtyczek.
 
-[**Pobierz Adanos-SDK-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-SDK-0.1.23.zip)　·　[📖 **Tworzenie wtyczek**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#budowanie)
+[**Pobierz Adanos-SDK-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-SDK-0.1.24.zip)　·　[📖 **Tworzenie wtyczek**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#budowanie)
 
 ---
 
@@ -97,22 +99,24 @@ Zawiera nagłówki i skrypty potrzebne wyłącznie do tworzenia własnych wtycze
 
 ## 1. Choose one Core package
 
+**Core 0.1.24** fixes the game minimizing when you open F6 or F7 in fullscreen and restores VobLocator markers with ray-traced shadows enabled. To upgrade from 0.1.23, download the standard Core package and replace only `AdanosCore.addon64`.
+
 > [!WARNING]
 > **Already using ReShade? Download Core without ReShade.** Keep your own `dxgi.dll`, `ReShade.ini`, presets and `reshade-shaders` folder. The INI supplied with Core Full disables graphics effects. If you don't know which program installed `dxgi.dll`, leave it in place.
 >
 > [**How to keep your presets and use effects with plugins →**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#reshade-and-custom-effects)
 
-### Core Full 0.1.23
+### Core Full 0.1.24
 
 Includes Core and ReShade 6.9.1 with full add-on support for players without ReShade or another `dxgi.dll` in the game folder.
 
-[**Download Adanos-Core-Full-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-Core-Full-0.1.23.zip)　·　[📖 **Full guide and settings**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#english)
+[**Download Adanos-Core-Full-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-Core-Full-0.1.24.zip)　·　[📖 **Full guide and settings**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#english)
 
-### Core 0.1.23
+### Core 0.1.24
 
 Includes Core alone for players who already use ReShade 6.9.1 x64 with full add-on support and want to keep their settings.
 
-[**Download Adanos-Core-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-Core-0.1.23.zip)　·　[📖 **Full guide and settings**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#english)
+[**Download Adanos-Core-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-Core-0.1.24.zip)　·　[📖 **Full guide and settings**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#english)
 
 Extract your chosen ZIP into the folder containing `adanos.exe`. **Only for a fresh Full installation with no existing ReShade or DXGI wrapper**, also copy `dxgi.dll` and `ReShade.ini` from the `ReShade` subfolder next to `adanos.exe`. Keep any existing ReShade files.
 
@@ -168,8 +172,8 @@ Start Adanos as usual. **F6** opens settings where you can select **Auto**, **PL
 
 ## For plugin developers
 
-### Adanos SDK 0.1.23
+### Adanos SDK 0.1.24
 
 Provides headers and build scripts for creating plugins and is optional for players.
 
-[**Download Adanos-SDK-0.1.23.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.23/Adanos-SDK-0.1.23.zip)　·　[📖 **Building plugins**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#building-from-source)
+[**Download Adanos-SDK-0.1.24.zip**](https://github.com/Bezimienny111/Adanos-Core/releases/download/v0.1.24/Adanos-SDK-0.1.24.zip)　·　[📖 **Building plugins**](https://github.com/Bezimienny111/Adanos-Core/blob/main/README.md#building-from-source)

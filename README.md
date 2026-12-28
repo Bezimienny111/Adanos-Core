@@ -1,4 +1,4 @@
-# Adanos Core 0.1.23
+# Adanos Core 0.1.24
 
 **[Pobierz Core i wtyczki (ZIP)](https://github.com/Bezimienny111/Adanos-Core/blob/main/DOWNLOADS.md#polski)** · **[Download Core and plugins (ZIP)](https://github.com/Bezimienny111/Adanos-Core/blob/main/DOWNLOADS.md#english)**
 
@@ -13,12 +13,12 @@
 
 [**🐞 Zgłoś błąd na Discordzie**](https://discord.gg/hP2g4MQS5T) · Podaj nazwę wtyczki i numery wersji gry, Core oraz wtyczki. Opisz, jak odtworzyć problem.
 
-### Pełny ekran i cienie RT w gałęzi `main`
+### Pełny ekran i cienie RT w Core 0.1.24
 
 - **F6 i F7** pozostawiają grę na pierwszym planie. Otwarcie ustawień lub mapy na pełnym ekranie nie wymaga już przełączania gry w tryb okienkowy bez ramek.
 - **VobLocator** rozpoznaje kamerę również przy włączonej opcji „Cienie z Ray Tracing”. Po wczytaniu świata wyświetla znaczniki zamiast stale pokazywać „Oczekiwanie na świat gry…”.
 
-Obie poprawki sprawdzono w grze na Adanosie 1.3.1 (1e5bb572). Przy aktualizacji z Core 0.1.23 wystarczy zastąpić `AdanosCore.addon64` kompilacją z gałęzi `main`. Zachowaj pliki INI i dotychczasowe DLL wtyczek.
+Obie poprawki sprawdzono w grze na Adanosie 1.3.1 (1e5bb572). Przy aktualizacji z Core 0.1.23 wystarczy zastąpić `AdanosCore.addon64` plikiem z paczki Core 0.1.24. Zachowaj pliki INI i dotychczasowe DLL wtyczek.
 
 ### Start VobLocatora w Core 0.1.23
 
@@ -159,12 +159,12 @@ Testy poza grą wymagają siedmiu repozytoriów modułów DLL obok Core. Użyj `
 
 [**🐞 Report a bug on Discord**](https://discord.gg/hP2g4MQS5T) · Include your Adanos and Core versions, the plugin name and version, and steps to reproduce the issue.
 
-### Fullscreen and ray-traced shadows on `main`
+### Fullscreen and ray-traced shadows in Core 0.1.24
 
 - **F6 and F7** keep the game in the foreground. You can open settings or the map in fullscreen without switching to borderless windowed mode.
 - **VobLocator** now detects the camera with ray-traced shadows enabled. Once the world loads, markers appear instead of a persistent “Waiting for game world…” message.
 
-Both fixes were verified in-game on Adanos 1.3.1 (1e5bb572). To update from Core 0.1.23, replace only `AdanosCore.addon64` with a build from `main`. Keep your existing INI files and plug-in DLLs.
+Both fixes were verified in-game on Adanos 1.3.1 (1e5bb572). To update from Core 0.1.23, replace only `AdanosCore.addon64` with the file from the Core 0.1.24 package. Keep your existing INI files and plug-in DLLs.
 
 ### VobLocator startup in Core 0.1.23
 
