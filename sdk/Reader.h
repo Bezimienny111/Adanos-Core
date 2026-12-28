@@ -190,10 +190,15 @@ private:
         for (size_t i=0; i+sizeof(Interactions)<=size; i+=8) {
             uint32_t first;
             std::memcpy(&first,block+i,4);
-            if (first==0x3f800000 && !address.view) {
+            if (!address.view && (first==0x3f800000 || first==0)) {
+                // Skip zero-filled blocks before copying an entire RT view.
+                float slice;
+                std::memcpy(&slice,block+i+offsetof(View,after)+sizeof(float),sizeof(slice));
                 View v;
-                std::memcpy(&v,block+i,sizeof(v));
-                if (v.valid()) address.view=base+i;
+                if (slice==1) {
+                    std::memcpy(&v,block+i,sizeof(v));
+                    if (v.valid()) address.view=base+i;
+                }
             }
             if ((first&7) || !first || (address.app && address.objects && address.actors)) continue;
             Array entries;

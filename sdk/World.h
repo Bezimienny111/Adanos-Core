@@ -261,21 +261,30 @@ struct Camera {
     }
 };
 
-// The unjittered view-projection lies between consecutive texture indices.
+// world.hlsl: adanosSunMask, adanosFogCoverView, FogCover, GrassPush, Opening.
 struct View {
     float before[4];
     Camera camera;
     float after[10];
     bool valid() const {
-        const float index=before[1];
-        if (before[0]!=1 || !(index>0 && index<100000) || before[2]!=index+1 ||
-            before[3]!=index+2 || after[0]!=index+3 || after[1]!=1 || !camera.valid()) return false;
+        if (after[1]!=1 || !camera.valid()) return false;
+        const float fog=after[0];
+        if (before[0]==1) {
+            const float index=before[1];
+            if (!(index>0 && index<100000) || before[2]!=index+1 ||
+                before[3]!=index+2 || fog!=index+3) return false;
+        } else {
+            // RT shadows clear the raster mask. Verify the fog slices and next descriptor.
+            if (before[0]!=0 || before[1]!=0 || before[2]!=0 || before[3]!=0 ||
+                !(fog>0 && fog<100000 && std::floor(fog)==fog) || after[9]!=fog+1 ||
+                !(after[2]>0 && after[2]<64) || after[3]!=64) return false;
+        }
         const auto eye=camera.eye();
         if (std::abs(eye.x-after[4])<.2f && std::abs(eye.z-after[5])<.2f) return true;
         // Some 1.3.1 frames omit the eye coordinates. Require the complete
         // empty vector and the next texture descriptor, not just two zeros.
         return after[4]==0 && after[5]==0 && after[6]==0 && after[7]==0 &&
-               after[9]==index+4;
+               after[9]==fog+1;
     }
 };
 

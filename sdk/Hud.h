@@ -60,6 +60,32 @@ class Hud {
             std::fill(pixels+row*width+area.left,pixels+row*width+area.right,0u);
     }
 
+    static bool coversMonitor(HWND game) {
+        RECT area{};
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetClientRect(game,&area) ||
+            !GetMonitorInfoW(MonitorFromWindow(game,MONITOR_DEFAULTTONULL),&monitor)) return false;
+        MapWindowPoints(game,nullptr,reinterpret_cast<POINT*>(&area),2);
+        return EqualRect(&area,&monitor.rcMonitor);
+    }
+
+    // Keep exclusive fullscreen in the foreground. Only queued game input is
+    // redirected, so the pause controller can still send Escape synchronously.
+    static constexpr auto panelProperty=L"AdanosCore.Panel";
+    static LRESULT CALLBACK panelMessage(int code,WPARAM mode,LPARAM data) {
+        if (code==HC_ACTION && mode==PM_REMOVE) {
+            auto& msg=*reinterpret_cast<MSG*>(data);
+            const auto id=msg.message;
+            if ((id>=WM_MOUSEFIRST && id<=WM_MOUSELAST) || id==WM_KEYDOWN || id==WM_KEYUP ||
+                ((id==WM_SYSKEYDOWN || id==WM_SYSKEYUP) && msg.wParam!=VK_F4 && msg.wParam!=VK_TAB)) {
+                if (auto target=static_cast<HWND>(GetPropW(msg.hwnd,panelProperty))) {
+                    if (PostMessageW(target,id,msg.wParam,msg.lParam)) msg.message=WM_NULL;
+                }
+            }
+        }
+        return CallNextHookEx(nullptr,code,mode,data);
+    }
+
     static LRESULT CALLBACK windowProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         auto* hud=reinterpret_cast<Hud*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
         if (hud && hud->panelGame) {
@@ -74,7 +100,7 @@ class Hud {
                 }
                 if (hud->activeSettings && controls.binding) {
                     if (wp<256 && !(lp&(1L<<30)) && wp!=VK_SHIFT && wp!=VK_CONTROL && wp!=VK_MENU) {
-                        auto mods=modifiers(GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_MENU)<0);
+                        auto mods=modifiers(GetAsyncKeyState(VK_CONTROL)<0,GetAsyncKeyState(VK_SHIFT)<0,GetAsyncKeyState(VK_MENU)<0);
                         controls.held[wp]=true;
                         controls.bindKey(*hud->activeSettings,unsigned(wp)|mods);
                     }
@@ -95,7 +121,7 @@ class Hud {
             case WM_LBUTTONDOWN:
                 if (hud->activeSettings) controls.settingsClick(*hud->activeSettings,x,y);
                 else controls.mouseDown(x,y);
-                if (controls.dragging) SetCapture(hwnd);
+                if (controls.dragging && !hud->fullscreen) SetCapture(hwnd);
                 return 0;
             case WM_MOUSEMOVE:
                 controls.mouseMove(x,y);
@@ -110,7 +136,7 @@ class Hud {
                 return 0;
             case WM_MOUSEWHEEL: {
                 POINT pt{x,y};
-                if (!ScreenToClient(hwnd,&pt)) return 0;
+                if (!ScreenToClient(hud->fullscreen ? hud->panelGame : hwnd,&pt)) return 0;
                 int delta=GET_WHEEL_DELTA_WPARAM(wp);
                 if (hud->activeSettings) controls.settingsWheel(*hud->activeSettings,pt.x,pt.y,delta);
                 else controls.mouseWheel(pt.x,pt.y,delta);
@@ -125,8 +151,8 @@ class Hud {
         return DefWindowProcW(hwnd,message,wp,lp);
     }
 
-    void panelInput(HWND game,Options* settings=nullptr) {
-        if (panelGame==game && activeSettings==settings) return;
+    void panelInput(HWND game,Options* settings=nullptr,bool full=false) {
+        if (panelGame==game && activeSettings==settings && fullscreen==full) return;
         HWND previous=panelGame;
         panelGame=game;
         activeSettings=settings;
@@ -136,10 +162,24 @@ class Hud {
         ui.wheel=0;
         ui.wheelRow=-1;
         ui.mouseX=ui.mouseY=-1;
-        if (previous==game) return;
-        SetWindowLongPtrW(window,GWL_EXSTYLE,game ? baseStyle : passiveStyle);
+        if (previous==game && fullscreen==full) return;
+        if (inputHook) {
+            RemovePropW(previous,panelProperty);
+            UnhookWindowsHookEx(inputHook);
+            inputHook=nullptr;
+        }
+        fullscreen=full;
+        if (full) {
+            DWORD pid{};
+            DWORD thread=GetWindowThreadProcessId(game,&pid);
+            if (thread && pid==GetCurrentProcessId() && SetPropW(game,panelProperty,window)) {
+                inputHook=SetWindowsHookExW(WH_GETMESSAGE,panelMessage,nullptr,thread);
+                if (!inputHook) RemovePropW(game,panelProperty);
+            }
+        }
+        SetWindowLongPtrW(window,GWL_EXSTYLE,game && !full ? baseStyle : passiveStyle);
         SetWindowPos(window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
-        if (game) {
+        if (game && !full) {
             if (GetForegroundWindow()==game) SetForegroundWindow(window);
         } else if (GetForegroundWindow()==window && IsWindow(previous)) SetForegroundWindow(previous);
     }
@@ -157,6 +197,10 @@ public:
     Draw focusDraw{};
     std::optional<Vital> displayedFocus;
     RECT previousFocus{};
+private:
+    HHOOK inputHook{};
+    bool fullscreen{};
+public:
     bool needsRefresh(HWND game) const {
         RECT client{};
         POINT origin{};
@@ -352,11 +396,12 @@ public:
         if (counter!=lastCounter || (options[Status] && (lastCount!=count || lastRange!=options[Range])))
             UnionRect(&dirty,&dirty,&statusArea);
         lastCounter=counter;
+        const bool full=interactive && coversMonitor(game);
         if (output) {
             output->publish(bits,width,height,partial ? dirty : rect,partial ? statsDirty : RECT{},
                             mapDisplay ? mapDisplay->scale() : 1.f);
             // Only interactive panels need a nearly invisible mouse/keyboard target.
-            if (interactive) SetWindowPos(window,HWND_TOPMOST,origin.x,origin.y,width,height,SWP_NOACTIVATE);
+            if (interactive && !full) SetWindowPos(window,HWND_TOPMOST,origin.x,origin.y,width,height,SWP_NOACTIVATE);
             else if (IsWindowVisible(window)) ShowWindow(window,SW_HIDE);
         } else if (!partial || !IsRectEmpty(&dirty)) {
             UPDATELAYEREDWINDOWINFO update{sizeof(update),nullptr,&origin,&pixels,dc,&zero,0,&blend,
@@ -367,8 +412,8 @@ public:
         previousIcons=current;
         lastCount=worldView ? count : -1;
         lastRange=options[Range];
-        if ((!output || interactive) && !IsWindowVisible(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
-        panelInput(interactive ? game : nullptr,ui.panel==Panel::Settings ? &options : nullptr);
+        if ((!output || (interactive && !full)) && !IsWindowVisible(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
+        panelInput(interactive ? game : nullptr,ui.panel==Panel::Settings ? &options : nullptr,full);
         return true;
     }
 };

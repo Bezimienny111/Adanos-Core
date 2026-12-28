@@ -11,6 +11,12 @@ python -B .\compare_adanos.py
 
 Dla innej instalacji zmień ścieżkę w pierwszym poleceniu i podaj plik EXE jako argument drugiego. Porównanie wymaga Pythona i `pefile`.
 
+## Pełny ekran i cienie RT w 1.3.1
+
+- Gdy obszar gry pokrywa monitor, [Hud.h](sdk/Hud.h) pozostawia fokus w grze. Podczas F6 i F7 przekazuje wejście z kolejki okna gry do panelu. Synchroniczny Esc wysyłany przez `PanelPause` nadal dociera do gry. Sprawdź F6, kliknięcia, kółko, F7, Esc i powrót do sterowania w pełnym ekranie oraz w oknie bez ramek.
+- W `shaders/world.hlsl` pola `adanosSunMask`, `adanosFogCoverView`, `adanosFogCover`, `adanosGrassPush` i `adanosOpening` występują kolejno. W sesji z „Cieniami z Ray Tracing” cztery pola maski były zerowe. [Reader.h](sdk/Reader.h) szuka również tego wariantu. [World.h](sdk/World.h) sprawdza wtedy parametry 64 warstw mgły i kolejne indeksy tekstur mgły i schronienia. W próbie miały wartości 2129 i 2130, kod sprawdza ich relację.
+- Test odczytu `build\Tests.exe --camera PID` przy włączonych cieniach RT wykrył świat, gracza i postacie. Przed zmianą odczytał 0/500 próbek kamery, po zmianie 500/500 i 60 obiektów w promieniu 40 m. Po zmianie wersji silnika powtórz próbę przy obu ustawieniach cieni, również podczas obrotu kamery.
+
 ## Gdzie sprawdzić, co działa
 
 | Element | Plik lub punkt wejścia | Co sprawdzić |

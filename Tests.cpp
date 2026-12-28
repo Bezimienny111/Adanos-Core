@@ -976,6 +976,38 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     ui.showMarkers=true;
     assert(hud.draw(mock,world,opts,&camera));
     puts("F7 right-click, marker in view, off screen and with Y hidden OK");
+    // A hidden stand-in covering the display must keep input without activating another window.
+    MONITORINFO screen{sizeof(MONITORINFO)};
+    assert(GetMonitorInfoW(MonitorFromWindow(mock,MONITOR_DEFAULTTOPRIMARY),&screen));
+    auto bounds=screen.rcMonitor;
+    assert(SetWindowPos(mock,nullptr,bounds.left,bounds.top,bounds.right-bounds.left,
+                        bounds.bottom-bounds.top,SWP_NOZORDER|SWP_NOACTIVATE));
+    auto queued=[&](UINT id,WPARAM wp,LPARAM lp) {
+        MSG m{};
+        assert(PostMessageW(mock,id,wp,lp));
+        assert(PeekMessageW(&m,mock,id,id,PM_REMOVE) && m.message==WM_NULL);
+        assert(PeekMessageW(&m,overlay,id,id,PM_REMOVE));
+        DispatchMessageW(&m);
+    };
+    ui.panel=Panel::Settings;
+    assert(hud.draw(mock,world,opts,nullptr) && passive() && !IsWindowVisible(overlay));
+    auto beforeRange=opts[Range];
+    queued(WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(layout.plus+3,layout.top(Range)+4));
+    assert(opts[Range]==beforeRange+100);
+    queued(WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(layout.minus+3,layout.top(Range)+4));
+    assert(opts[Range]==beforeRange);
+    ui.panel=Panel::Map;
+    assert(hud.draw(mock,world,opts,&camera) && passive() && !IsWindowVisible(overlay));
+    queued(WM_KEYDOWN,VK_ESCAPE,1);
+    queued(WM_KEYUP,VK_ESCAPE,1);
+    assert(ui.panel==Panel::None);
+    hud.hide();
+    MSG restored{};
+    assert(PostMessageW(mock,WM_KEYDOWN,VK_F6,1));
+    assert(PeekMessageW(&restored,mock,WM_KEYDOWN,WM_KEYDOWN,PM_REMOVE) && restored.message==WM_KEYDOWN);
+    assert(SetWindowPos(mock,nullptr,GetSystemMetrics(SM_XVIRTUALSCREEN)-1600,0,1440,900,
+                        SWP_NOZORDER|SWP_NOACTIVATE));
+    puts("Fullscreen F6 click, F7 Escape, passive HUD and game input restored OK");
     hud.route(nullptr);
     assert(!surface.visible && !surface.pixels);
     assert(hud.draw(mock,world,opts,&camera) && IsWindowVisible(overlay));
@@ -1607,6 +1639,22 @@ int main(int argc, char** argv) {
     assert(noEye.valid() && cache.update(noEye,300));
     noEye.after[8]=.99812853f;
     assert(noEye.valid());
+    View ray{{},camera,{2129,1,9.8485f,64,0,0,0,0,1,2130}};
+    assert(ray.valid() && cache.update(ray,301));
+    ray.before[2]=2127;
+    assert(!ray.valid());
+    ray.before[2]=0;
+    ray.after[9]=2129;
+    assert(!ray.valid());
+    ray.after[9]=2130;
+    ray.after[3]=0;
+    assert(!ray.valid());
+    ray.after[3]=64;
+    ray.after[4]=44;
+    assert(!ray.valid());
+    ray.after[4]=2;
+    ray.after[5]=-3;
+    assert(ray.valid() && cache.update(noEye,302));
     noEye.after[9]=2129;
     assert(!noEye.valid());
     noEye.after[9]=2130;
