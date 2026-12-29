@@ -15,6 +15,9 @@ inline constexpr wchar_t label[]=L"Adanos " ADANOS_WIDE(ADANOS_TARGET);
 static_assert(sizeof(ADANOS_SHA256)==65);
 
 namespace app {
+inline constexpr size_t journal=0x2fa8;
+inline constexpr size_t hover=0x2b38, hasHover=0x2b78;
+inline constexpr size_t npcBodies=0x3748;
 inline constexpr size_t progressOwner=0x2f38;
 inline constexpr size_t vitals=0x15b0, focusNpc=0x1b20;
 inline constexpr size_t simulation=0xfc0, poses=0x1478, player=0x1490, playerValid=0x1630;
@@ -25,16 +28,22 @@ inline constexpr size_t blockers[]{0x640,0x1228,0x1f68,0x1db1,0x392e,0x1df4,0xb7
 inline constexpr size_t menuBlockers[]{0x30,0x556,0x528,0xb08};
 }
 namespace progress {
+inline constexpr size_t questStates=0x740+0x218;
 inline constexpr size_t data=0x5e8;
 }
 namespace interaction {
+inline constexpr size_t heroStacks=0xc40+8;
+inline constexpr size_t digSpots=0xc30;
 inline constexpr size_t world=0xf0, containers=0xbe8, usedPoints=0xc18, stackSize=40;
 }
 namespace npc {
+inline constexpr size_t equipment=0x80, catalog=0x128;
 inline constexpr size_t maxHealth=0x700, health=0x710;
-inline constexpr size_t dead=0x99, following=0x9a, leader=0x1b8, member=0x1d8, waiting=0x1d9;
+inline constexpr size_t lifeFlags=0x94, following=0x9a, leader=0x1b8, member=0x1d8, waiting=0x1d9;
+inline constexpr unsigned deadMask=0x10;
 }
 namespace simulation {
+inline constexpr size_t nameBlocks=0x130, nameCount=0x8130;
 inline constexpr size_t actors=0x10278, state=0x10600, usePoints=0xa70, thread=0x107f8, clock=0x10800;
 inline constexpr size_t heroDead=0x944, heroKnockedOut=0xa6b; // offsets inside state
 }

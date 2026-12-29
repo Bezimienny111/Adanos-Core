@@ -30,12 +30,13 @@ inline void labels(Scenery& scene,Bytes data) {
             }
             continue;
         }
-        if (column==text.npos || eq<=3 || eq>160 || _wcsnicmp(line.data(),L"fo_",3)!=0) continue;
-        std::string key;
-        for (auto ch:line.substr(3,eq-3)) if (ch<128) key+=char(ch);
+        if (column==text.npos || eq<=3 || eq>160) continue;
+        const bool focus=_wcsnicmp(line.data(),L"fo_",3)==0;
+        if (!focus && !line.starts_with(L"QUEST_") && !line.starts_with(L"SKALVERAM")) continue;
+        std::string key=focus ? "" : "topic:";
+        for (auto ch:line.substr(focus ? 3 : 0,eq-(focus ? 3 : 0))) if (ch<128) key+=char(ch);
         key=lower(key);
-        if (!key.starts_with("it_") && !key.starts_with("g3_object_interact_") &&
-            key.find("arrow")==key.npos && key.find("bolt")==key.npos && key.find("chest")==key.npos) continue;
+        // Quest waypoints also use NPC and creature focus names.
         for (size_t i=0;i<column;++i) {
             auto split=fields.find(L';');
             if (split==fields.npos) { fields={}; break; }
@@ -106,7 +107,11 @@ inline std::string property(const std::vector<Bytes>& names,Bytes name,Bytes typ
     return header;
 }
 
-inline void item(Scenery& scene,Bytes data) {
+struct SpellLinks {
+    std::map<std::string,std::string> spells,items;
+};
+
+inline void item(Scenery& scene,Bytes data,SpellLinks& links) {
     auto names=strings(data);
     if (names.size()<2) return;
     size_t start=31+size_t(get<uint32_t>(data,27))*2;
@@ -114,6 +119,12 @@ inline void item(Scenery& scene,Bytes data) {
     auto id=version62 ? get<uint16_t>(data,start+48) : uint16_t(1);
     if (id>=names.size()) return;
     auto key=lower(names[id]);
+    if (version62 && key.starts_with("spl_")) {
+        for (size_t offset:{start+8,start+275})
+            if (offset+20<=data.size() && get<uint16_t>(data,offset)==62)
+                links.spells[std::string(data.substr(offset+4,16))]=key;
+        return;
+    }
     if (!key.starts_with("it_") && key.find("arrow")==key.npos && key.find("bolt")==key.npos) return;
     auto field=[&](Bytes name,Bytes type,uint32_t size)->Bytes {
         auto header=property(names,name,type,size);
@@ -140,6 +151,9 @@ inline void item(Scenery& scene,Bytes data) {
             stat=="INT" || stat=="SMT" || stat=="THF" || stat=="ALC"));
     }
     scene.traits[key]={use,bonus};
+    auto spell=field("Spell","eCTemplateEntityProxy",23);
+    if (!spell.empty() && spell[2]==1) links.items[key]=std::string(spell.substr(3,16));
+    else links.items.erase(key);
     auto image=lower(stringField("Texture"));
     if (image.ends_with(".tga")) image.resize(image.size()-4);
     if (auto it=scene.tiles.find(image);it!=scene.tiles.end()) scene.tiles[key]=it->second;
@@ -169,13 +183,18 @@ inline void loadLabels(Scenery& scene,const Path& folder,bool baseOnly) {
 
 inline void items(Scenery& scene,const Path& folder,bool baseOnly) {
     atlas(scene,folder,baseOnly);
+    SpellLinks links;
     for (const auto& path:layers(folder,"Templates",baseOnly)) {
         Pak pak(path);
         for (const auto& [name,entry]:pak.entries) {
             if (!name.ends_with(".tple") || name.starts_with("_deleted")) continue;
-            if (name.find("_it_")!=name.npos || name.find("arrow")!=name.npos || name.find("bolt")!=name.npos)
-                item(scene,pak.read(entry));
+            if (name.find("_it_")!=name.npos || name.find("arrow")!=name.npos || name.find("bolt")!=name.npos ||
+                name.find("_spl_")!=name.npos) item(scene,pak.read(entry),links);
         }
+    }
+    for (const auto& [key,id]:links.items) {
+        auto it=links.spells.find(id);
+        if (it!=links.spells.end() && it->second.find("teleport")!=std::string::npos) scene.traits[key].teleport=1;
     }
     // Both the map and the locator can receive an object with only a template GUID.
     for (const auto& [alias,key]:scene.aliases) {

@@ -65,8 +65,8 @@ enum Setting { Range, Size, Opacity, Images, ItemFrame, AboveItem, CameraSync, D
                UiEnabled, UiHealth, UiEndurance, UiMana, UiStacked,
                LootActive, LootToggle, LootOnce, LootRight, LootRange, LootItems, LootPlants,
                LootBodies, LootCaution, LootHands, LootCombat, LootTransform, LootStatus, GoldenTrail, UiFocus, FrameStyle,
-               MapIconSize, TrailSize, TrailLength };
-inline bool isShortcut(int i) { return i==Shortcut || i==MapShortcut || i==LootToggle || i==LootOnce; }
+               MapIconSize, TrailSize, TrailLength, QuestEnabled, QuestShortcut, QuestAll, StatusFrames, LooseItemStyle };
+inline bool isShortcut(int i) { return i==Shortcut || i==MapShortcut || i==QuestShortcut || i==LootToggle || i==LootOnce; }
 inline bool allowedMapKey(unsigned code) {
     if (code==VK_F7) return true;
     const auto key=code&255;
@@ -79,6 +79,19 @@ inline unsigned* metricFlags=nullptr;
 // Populated only when the UIUtilities extension is loaded. Preserve API 1 row indices.
 inline std::optional<unsigned> focusMode;
 inline unsigned* frameStyle=nullptr;
+// Optional VobLocator extension. All mesh storage belongs to Core's HUD worker.
+struct OutlineMesh {
+    struct Vertex { Vec3 point; float u,v; };
+    struct Mask { unsigned width,height; std::vector<uint8_t> alpha; };
+    struct Part { std::vector<Vertex> vertices; std::vector<uint32_t> indices; const Mask* mask{}; };
+    std::vector<Part> parts;
+};
+struct ItemOutlinesV1 {
+    unsigned enabled{};
+    void* source{};
+    const OutlineMesh* (*lookup)(void*,const char*,bool){};
+};
+inline ItemOutlinesV1* itemOutlines=nullptr;
 // Optional ExperienceBar exports keep the API 1 Options layout unchanged.
 inline unsigned* xpLength=nullptr;
 inline unsigned* xpMode=nullptr;
@@ -188,9 +201,25 @@ inline constexpr Row rows[]{
     {L"FrameStyle",{L"Styl ramek",L"Frame style"},1,0,2},
     {L"IconSize",{L"Rozmiar ikon mapy",L"Map icon size"},24,10,72,2},
     {L"TrailSize",{L"Rozmiar punktów śladu",L"Trail dot size"},100,50,250,10},
-    {L"TrailLength",{L"Długość śladu",L"Trail length"},18,6,36,3}
+    {L"TrailLength",{L"Długość śladu",L"Trail length"},18,6,36,3},
+    {L"QuestEnabled",{L"Cel zadania z dziennika",L"Journal quest target"},1},
+    {L"QuestShortcut",{L"Skrót celu zadania",L"Quest target hotkey"},shiftKey|'U',0,0x7ff},
+    {L"QuestAll",{L"Cele śledzonego zadania",L"Tracked quest targets"},0},
+    {L"StatusFrames",{L"Ramki napisów HUD",L"HUD text frames"},1},
+    {L"LooseItemStyle",{L"Luźne przedmioty",L"Loose items"},1}
 };
-static_assert(std::size(rows)==TrailLength+1);
+static_assert(std::size(rows)==LooseItemStyle+1);
+inline std::wstring corePath;
+inline bool statusFrames=true;
+inline void loadCoreDisplay(const wchar_t* file) {
+    corePath=file;
+    statusFrames=GetPrivateProfileIntW(L"General",rows[StatusFrames].key,1,file)!=0;
+}
+// Core-only options. Do not extend the display settings array in the ItemMap DLL.
+inline unsigned questEnabled=1, questShortcut=rows[QuestShortcut].initial, questAll=0;
+// Borrowed for the duration of a map draw. Older map DLLs only receive the primary waypoint.
+struct QuestPinsV1 { const Vec3* points{}; size_t count{}; };
+inline QuestPinsV1* questPins=nullptr;
 
 // Optional ItemMap export. Settings are owned by the map DLL and edited on the HUD thread.
 struct MapDisplayV1 {
@@ -301,6 +330,10 @@ struct Options {
     }
 
     void loadMapDisplay() const {
+        questAll=GetPrivateProfileIntW(L"Main",rows[QuestAll].key,0,path.c_str())!=0;
+        questEnabled=GetPrivateProfileIntW(L"Main",rows[QuestEnabled].key,1,path.c_str())!=0;
+        auto code=GetPrivateProfileIntW(L"Main",rows[QuestShortcut].key,rows[QuestShortcut].initial,path.c_str());
+        questShortcut=allowedShortcut(code) ? code : rows[QuestShortcut].initial;
         if (!mapDisplay) return;
         for (int i=MapIconSize;i<=TrailLength;++i) {
             const auto& row=rows[i];
@@ -309,6 +342,8 @@ struct Options {
         }
     }
     void loadFrameStyle() const {
+        if (itemOutlines)
+            itemOutlines->enabled=GetPrivateProfileIntW(L"Main",rows[LooseItemStyle].key,1,path.c_str())==1;
         if (!frameStyle) return;
         const auto& row=rows[FrameStyle];
         unsigned v=GetPrivateProfileIntW(section(FrameStyle),row.key,row.initial,path.c_str());
@@ -327,6 +362,11 @@ struct Options {
         return fps->visible;
     }
     unsigned operator[](int i) const {
+        if (i==LooseItemStyle) return itemOutlines && itemOutlines->enabled;
+        if (i==StatusFrames) return statusFrames;
+        if (i==QuestAll) return questAll;
+        if (i==QuestEnabled) return questEnabled;
+        if (i==QuestShortcut) return questShortcut;
         if (i>=MapIconSize) return mapDisplay ? (*mapDisplay)[i] : rows[i].initial;
         if (i==FrameStyle) return frameStyle ? *frameStyle : 0;
         if (i==UiFocus) return focusMode.value_or(0);
@@ -347,8 +387,22 @@ struct Options {
         return isLoose(kind) && (values[ItemFrame]==2 || (values[ItemFrame]==1 && isPlant(kind)));
     }
     void change(int i,unsigned value) {
-        if (i==FrameStyle || i>=MapIconSize) {
-            unsigned* target=i==FrameStyle ? frameStyle : mapDisplay ? &(*mapDisplay)[i] : nullptr;
+        if (i==StatusFrames) {
+            statusFrames=value!=0;
+            saveFailed=corePath.empty() || !WritePrivateProfileStringW(L"General",rows[i].key,value ? L"1" : L"0",corePath.c_str());
+            return;
+        }
+        if (i==QuestEnabled || i==QuestShortcut || i==QuestAll) {
+            if (i==QuestShortcut && !allowedShortcut(value)) return;
+            if (i==QuestEnabled) questEnabled=value!=0;
+            else if (i==QuestAll) questAll=value!=0;
+            else questShortcut=value;
+            saveFailed=!WritePrivateProfileStringW(L"Main",rows[i].key,std::to_wstring((*this)[i]).c_str(),path.c_str());
+            return;
+        }
+        if (i==LooseItemStyle || i==FrameStyle || i>=MapIconSize) {
+            unsigned* target=i==LooseItemStyle ? (itemOutlines ? &itemOutlines->enabled : nullptr) :
+                i==FrameStyle ? frameStyle : mapDisplay ? &(*mapDisplay)[i] : nullptr;
             if (!target) return;
             *target=std::clamp(value,rows[i].low,rows[i].high);
             saveFailed=!WritePrivateProfileStringW(section(i),rows[i].key,std::to_wstring(*target).c_str(),path.c_str());
@@ -422,6 +476,8 @@ struct Options {
         change(i,unsigned(std::max(0,int((*this)[i])+direction*int(rows[i].step))));
     }
     std::wstring valueText(int i) const {
+        if (i==LooseItemStyle) return (*this)[i] ? tr(L"Złoty obrys",L"Gold outline") : tr(L"Ikony",L"Icons");
+        if (i==QuestAll) return questAll ? tr(L"Wszystkie",L"All") : tr(L"Najbliższy",L"Nearest");
         if (i==LootCaution) return (*this)[i]==2 ? tr(L"Gra + 10 m",L"Game + 10 m") : (*this)[i] ? tr(L"Gra",L"Game") : tr(L"Wył.",L"Off");
         if (i==LootRange) {
             unsigned dm=(*this)[i];
@@ -470,9 +526,10 @@ struct Pages {
     }
 };
 
-enum Plugin { LocatorTab, MapTab, TimeTab, FpsTab, XpTab, UtilitiesTab, LootTab, TabCount };
-inline constexpr Localized pluginNames[]{L"VobLocator",{L"ItemMapa",L"ItemMap"},{L"Czas",L"Time"},L"FPS",L"XP",L"UI",L"Loot"};
-inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels,MapShortcut,GoldenTrail,TrailSize,TrailLength};
+// TabCount counts loadable modules only. Core is a built-in settings page.
+enum Plugin { LocatorTab, MapTab, TimeTab, FpsTab, XpTab, UtilitiesTab, LootTab, TabCount, CoreTab=TabCount, MenuTabCount };
+inline constexpr Localized pluginNames[]{L"VobLocator",{L"ItemMapa",L"ItemMap"},{L"Czas",L"Time"},L"FPS",L"XP",L"UI",L"Loot",L"Core"};
+inline constexpr int mapOptions[]{Images,Size,EmptyChests,UsedWheels,MapShortcut,QuestEnabled,QuestShortcut,GoldenTrail,TrailSize,TrailLength,QuestAll};
 
 struct SettingsLayout : Pages {
     static constexpr int x=24, width=468, minus=x+272, plus=x+422, button=32;
@@ -485,15 +542,21 @@ struct SettingsLayout : Pages {
     int gap,y,height,screenHeight;
     Plugin tab;
     int count() const {
+        if (tab==CoreTab) return 1;
         if (tab==LootTab) return LootStatus-LootActive+1;
         if (tab==UtilitiesTab) return UiStacked-UiEnabled+1+focusMode.has_value();
         if (tab==XpTab) return XpLength-XpEnabled+1+(xpLength!=nullptr)+(xpMode!=nullptr);
         if (tab==FpsTab) return metricFlags ? ShowGPU-ShowFPS+1 : 1;
         if (tab==TimeTab) return ShowFPS-Acceleration;
-        if (tab==MapTab) return !trailConfig ? 5 : mapDisplay ? int(std::size(mapOptions)) : 6;
-        return Acceleration+(frameStyle!=nullptr);
+        if (tab==MapTab) return !trailConfig ? 7 : !mapDisplay ? 8 : questPins ? int(std::size(mapOptions)) : 10;
+        return Acceleration+(frameStyle!=nullptr)+(itemOutlines!=nullptr);
     }
     int option(int slot) const {
+        if (tab==CoreTab) return StatusFrames;
+        if (tab==LocatorTab && itemOutlines && slot>=AboveItem+(frameStyle!=nullptr)) {
+            if (slot==AboveItem+(frameStyle!=nullptr)) return LooseItemStyle;
+            --slot;
+        }
         if (tab==LocatorTab && frameStyle && slot>ItemFrame)
             return slot==ItemFrame+1 ? FrameStyle : slot-1;
         if (tab==LootTab) return LootActive+slot;
@@ -520,7 +583,7 @@ struct SettingsLayout : Pages {
     int top(int i) const { return y+108+(i-start)*gap; }
     int tabAt(int px,int py) const {
         if (py<y+48 || py>=y+80) return -1;
-        for (int id=0;id<TabCount;++id) {
+        for (int id=0;id<MenuTabCount;++id) {
             if (!(tabs&(1u<<id))) continue;
             int left=tabLeft(id);
             if (px>=left && px<left+tabWidth) return id;
@@ -554,15 +617,15 @@ struct MapLayout : Pages {
         y=(height-size)/2;
         legend=x+size+20;
         int space=size-140;
-        layout(Important,Interactive,filter,space/22);
-        gap=std::clamp(space/std::min(capacity,Interactive-Important),21,32);
+        layout(firstFilter(),Interactive,filter,space/22);
+        gap=std::clamp(space/capacity,21,32);
     }
     bool inside(int px,int py) const {
         return size>=300 && px>=x && px<x+size && py>=y && py<y+size;
     }
     int row(int category) const { return y+88+(category-start)*gap; }
     int categoryAt(int px,int py) const {
-        if (size<300 || px<legend || px>=legend+246 || py<row(start) || py>=row(end)) return Important-1;
+        if (size<300 || px<legend || px>=legend+246 || py<row(start) || py>=row(end)) return firstFilter()-1;
         return start+(py-row(start))/gap;
     }
 };
@@ -599,8 +662,8 @@ struct Controls {
     }
     bool installed(Plugin group) const { return (available & (1u<<group))!=0; }
     void nextTab(int direction) {
-        for (int i=1;i<=TabCount;++i) {
-            auto group=Plugin((tab+TabCount+i*direction)%TabCount);
+        for (int i=1;i<=MenuTabCount;++i) {
+            auto group=Plugin((tab+MenuTabCount+i*direction)%MenuTabCount);
             if (installed(group)) {
                 selectTab(group);
                 break;
@@ -640,10 +703,11 @@ struct Controls {
     }
     void bindKey(Options& options,unsigned code) {
         if (!binding) return;
-        int key=tab==MapTab ? MapShortcut : tab==LootTab ? settings.option(selected) : Shortcut;
+        int key=tab==MapTab || tab==LootTab ? settings.option(selected) : Shortcut;
         conflict=!isShortcut(key) || !(key==MapShortcut ? allowedMapKey(code) : allowedShortcut(code)) ||
             (key!=Shortcut && installed(TimeTab) && code==options[Shortcut]) ||
             (key!=MapShortcut && installed(MapTab) && code==mapKey(options)) ||
+            (key!=QuestShortcut && installed(MapTab) && code==questShortcut) ||
             (installed(LootTab) && ((key!=LootToggle && code==options[LootToggle]) ||
                                     (key!=LootOnce && code==options[LootOnce])));
         if (conflict) return;
@@ -733,11 +797,11 @@ struct Controls {
         mouseY=y;
         dragging=map.inside(x,y);
         int category=map.categoryAt(x,y);
-        if (category>=Important) filter=category;
-        else if (int side=map.arrow(x-map.legend-134,y-map.y-5)) filter=map.turn(Important,side);
+        if (category>=firstFilter()) filter=category;
+        else if (int side=map.arrow(x-map.legend-134,y-map.y-5)) filter=map.turn(firstFilter(),side);
     }
     void mouseWheel(int x,int y,int delta) {
-        bool legend=map.categoryAt(x,y)>=Important;
+        bool legend=map.categoryAt(x,y)>=firstFilter();
         if (!legend && !map.inside(x,y)) return;
         wheel+=delta;
         while (std::abs(wheel)>=WHEEL_DELTA) {
@@ -773,8 +837,8 @@ struct Controls {
             auto p=center();
             setCenter(p.u+(shift ? delta : 0),p.v+(shift ? 0 : delta));
         } else {
-            constexpr int count=Interactive-Important;
-            filter=Important+(filter-Important+side+count)%count;
+            const int count=Interactive-firstFilter();
+            filter=firstFilter()+(filter-firstFilter()+side+count)%count;
         }
     }
     unsigned mapKey(const Options& options) const {

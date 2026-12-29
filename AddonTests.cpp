@@ -124,17 +124,17 @@ int wmain(int argc,wchar_t** argv) {
         }
         assert(mask==modules.mask());
         Controls ui;
-        ui.available=mask;
+        ui.available=mask | (1u<<CoreTab);
         if (!ui.installed(ui.tab)) ui.nextTab(1);
         unsigned visited=0;
-        for (int i=0;mask && i<TabCount;++i) {
+        for (int i=0;i<MenuTabCount;++i) {
             assert(ui.installed(ui.tab));
-            SettingsLayout layout(900,0,ui.tab,mask);
+            SettingsLayout layout(900,0,ui.tab,ui.available);
             assert(layout.tabAt(layout.tabLeft(ui.tab)+3,layout.y+52)==ui.tab);
             visited|=1u<<ui.tab;
             ui.nextTab(1);
         }
-        assert(visited==mask);
+        assert(visited==ui.available);
         modules.enable();
         presented(nullptr,nullptr);
         if (modules.features.counter) {
@@ -152,6 +152,6 @@ int wmain(int argc,wchar_t** argv) {
     presented(nullptr,nullptr);
     submitted(nullptr,nullptr);
     assert(!xpLength && !xpMode && !lootConfig && !trailConfig && !mapDisplay);
-    assert(SettingsLayout(900,0,MapTab).count()==5);
+    assert(SettingsLayout(900,0,MapTab).count()==7);
     printf("All %u module combinations in PL and EN, F6 navigation and unload OK\n",1u<<TabCount);
 }

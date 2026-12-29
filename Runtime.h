@@ -7,6 +7,8 @@
 #include "Version.h"
 #include "Modules.h"
 #include "MapTerrain.h"
+#include "MapLayers.h"
+#include "OutlineModels.h"
 #include <dwmapi.h>
 #include <bit>
 #include <filesystem>
@@ -143,6 +145,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
     if (!modules.mask()) return;
     Reader reader(process);
     Options options((dir/L"VobLocator.ini").c_str());
+    loadCoreDisplay((dir/L"AdanosCore.ini").c_str());
     Options mapConfig((dir/L"ItemMap.ini").c_str(),&options);
     options.timePath=dir/L"TimeMultiplier.ini";
     options.fpsPath=dir/L"AdanosFPS.ini";
@@ -169,26 +172,46 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
     const auto dataStart=GetTickCount64();
     const auto folder=dir.parent_path()/L"Data";
     std::atomic<bool> loadingTerrain=false;
+    journal::Index quests;
+    g3::Locations locations;
+    journal::TrackedActor tracked;
+    layers::Tracker tracking;
+    journal::Clicks clicks;
+    std::wstring questNotice;
+    ULONGLONG questNoticeUntil=0;
+    g3::OutlineModels outlineModels;
     std::future<Scenery> loading;
     if (features.map || features.locator) {
         // Publish the index to the HUD only when all readers have finished.
         loading=std::async(std::launch::async | std::launch::deferred,[&] {
-            auto result=g3::worldData(folder,stop,features.locator!=nullptr || trailConfig);
+            if (features.map) {
+                quests=journal::load(folder);
+                locations=journal::requestedLocations(quests);
+            }
+            auto result=g3::worldData(folder,stop,features.locator!=nullptr || trailConfig,false,
+                                      features.map ? &locations : nullptr);
             if (features.map && WaitForSingleObject(stop,0)==WAIT_TIMEOUT) {
                 loadingTerrain=true;
                 terrain.load(folder,stop);
+                locations.placeEnclaves(terrain);
             }
+            if (itemOutlines) outlineModels.load(folder,stop);
             return result;
         });
     }
     Controls ui;
     std::optional<Marker> targetMarker;
-    ui.available=modules.mask();
+    ui.available=modules.mask() | (1u<<CoreTab);
     ui.mapOptionsFile=&mapConfig;
     mapConfig.mapKey=ui.mapKey(options);
+    if (questShortcut==mapConfig.mapKey || (features.time && questShortcut==options[Shortcut]) ||
+        (modules.loot && (questShortcut==options[LootToggle] || questShortcut==options[LootOnce]))) questShortcut=0;
+    bool questHeld=false;
     if (!ui.installed(ui.tab)) ui.nextTab(1);
     PanelPause pause(reader);
     Hud hud(scene,folder/L"gui.pak",ui,features,owner,modules.experience,modules.utilities);
+    // Let Core place the FPS row on both the D3D12 and Windows surfaces.
+    if (modules.fpsText) modules.fpsText(true);
     hud.focusDraw=modules.focusDraw;
     locator::Toggle toggle{features.locator!=nullptr,false};
     locator::DistanceKeys keys;
@@ -251,7 +274,6 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
             if (playing) std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
                 <<(integrated ? "HUD | output D3D12\n" : "HUD | output Windows\n");
             nextCounter=nextPanel=0;
-            if (modules.fpsText) modules.fpsText(integrated);
         }
         if (loading.valid()) {
             if (loading.wait_for(std::chrono::milliseconds(0))==std::future_status::timeout) {
@@ -268,6 +290,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                 continue;
             }
             scene=loading.get();
+            if (itemOutlines) outlineModels.bind(*itemOutlines);
             if (WaitForSingleObject(stop,0)!=WAIT_TIMEOUT) return;
             hud.prepareIcons();
             hud.hide();
@@ -278,10 +301,10 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                 <<GetTickCount64()-dataStart<<" ms\n";
         }
         bool counterChanged=false;
-        if ((features.counter || modules.loot) && now>=nextCounter) {
+        if ((features.counter || modules.loot || features.map) && now>=nextCounter) {
             if (features.counter) features.counter(owner,modules.settings.visible!=0,modules.boost.load());
-            std::wstring text;
-            if (integrated && modules.fpsText) text=modules.fpsText(true);
+            StatusText text;
+            if (modules.fpsText) text.fps=modules.fpsText(true);
             if (modules.loot) {
                 const auto notice=lootConfig->notice.load();
                 const bool active=options[LootActive]!=0;
@@ -296,21 +319,92 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                     loggedActive=active;
                 }
                 if (options[LootStatus] && ui.panel==Panel::None && (*label || active)) {
-                    if (!text.empty()) text+=L"    |    ";
-                    if (active && notice!=LootNotice::Active) text+=L"AutoLoot  ";
-                    text+=label;
+                    text.loot=label;
+                    if (active && text.loot.empty()) text.loot=L"AutoLoot";
+                    else if (active && text.loot.starts_with(L"Loot • ")) text.loot.insert(0,L"Auto");
                 }
             }
-            counterChanged=hud.counter!=text;
-            if (counterChanged) hud.counter=std::move(text);
+            if (features.map && questEnabled && playing && ui.panel==Panel::None) {
+                const bool journalOpen=reader.bindWindow(game) && journal::open(reader);
+                if (tracking.quest) {
+                    text.quest=tr(L"Śledzone zadanie: ",L"Tracked quest: ")+tracking.description(scene,journalOpen);
+                    if (!ui.target) text.quest+=tracking.unavailable ? tr(L" (brak lokalizacji)",L" (no location)") :
+                        tr(L" (szukam celu)",L" (searching)");
+                }
+                if (journalOpen) {
+                    text.help=now<questNoticeUntil ? questNotice :
+                        mapConfig.valueText(QuestShortcut)+tr(L"  Wybrane zadanie    Shift + PPM / dwuklik  Wiersz",
+                            L"  Selected quest    Shift + RMB / double click  Row");
+                }
+            }
+            counterChanged=hud.status!=text;
+            if (counterChanged) hud.status=std::move(text);
             nextCounter=now+100;
         }
         const bool shift=down(VK_SHIFT), ctrl=down(VK_CONTROL);
         if (playing && !ui.binding && ctrl && shift && down(VK_END)) return;
         input=ui.poll(options,playing,shift,ctrl) || input || routeChanged || counterChanged;
+        if (tracking.quest && (!questEnabled || ui.held[VK_DELETE])) {
+            ui.clearTarget();
+            tracking={};
+            tracked={};
+            questNoticeUntil=0;
+            nextCounter=0;
+        }
+        const bool questDown=features.map && questShortcut && down(questShortcut&255);
+        const bool questPressed=questDown && !questHeld && (questShortcut&~255u)==modifiers(ctrl,shift,down(VK_MENU));
+        questHeld=questDown;
+        const bool left=down(VK_LBUTTON),right=down(VK_RBUTTON);
+        const bool leftEdge=left && !clicks.left, rightEdge=right && !clicks.right && shift;
+        clicks.left=left;
+        clicks.right=right;
+        bool changedQuest=false;
+        if (features.map && questEnabled && (questPressed || leftEdge || rightEdge) &&
+            previousPanel==Panel::None && ui.panel==Panel::None && playing &&
+            reader.bindWindow(game) && journal::open(reader)) {
+            const auto id=journal::selected(reader,!questPressed);
+            if (questPressed || rightEdge || clicks.twice(id,now)) {
+                clicks.first.clear();
+                auto it=quests.find(id);
+                auto state=layers::findQuest(reader,id);
+                if (tracking.quest && id==tracking.quest->id) {
+                    tracking={};
+                    changedQuest=true;
+                    questNotice=tr(L"Wyłączono śledzenie",L"Tracking stopped");
+                } else if (it!=quests.end() && state && state->status==1) {
+                    tracking={};
+                    tracking.quest=&it->second;
+                    tracking.world=reader.address.objects;
+                    changedQuest=true;
+                } else questNotice=tr(L"Wybierz aktywne zadanie",L"Select an active quest");
+                questNoticeUntil=changedQuest && tracking.quest ? 0 : now+2000;
+                nextCounter=0;
+            }
+        } else if (leftEdge || !playing) clicks.first.clear();
+        if (changedQuest) {
+            ui.clearTarget();
+            tracked={};
+        }
+        if (tracking.quest && playing && (now>=tracking.next || (ui.panel==Panel::Map && previousPanel!=Panel::Map))) {
+            tracking.next=now+500;
+            if (questAll) input=true;
+            if (reader.bindWindow(game) ? tracking.update(process,reader,scene,now,ui.target,tracked,locations) :
+                tracking.suspend(ui.target,tracked)) {
+                changedQuest=true;
+                nextCounter=0;
+            }
+        }
+        if (changedQuest) {
+            input=true;
+            targetMarker.reset();
+            if (guiding) trailConfig->clear(false);
+            guiding=false;
+            trailWorld={};
+        }
         if (languageMenu.requested) {
             if (applyLanguageRequest(dir)) {
                 refreshLanguage(dir,modules,scene,ui,targetMarker);
+                tracking.next=tracking.retry=0;
                 std::ofstream(dir/L"AdanosPlugins.log",std::ios::app)
                     <<"Adanos Core | Language="<<(englishUI ? "English" : "Polish")<<'\n';
                 nextCounter=0;
@@ -335,6 +429,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         if (features.locator && toggle.poll(down('Y'),playing && ui.panel==Panel::None)) {
             items=actors=0;
             hud.hide();
+            input=true;
         }
         ui.showMarkers=toggle.active;
         if (guiding && (!ui.target || !playing || !trailConfig->enabled)) {
@@ -360,7 +455,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         if (!playing || (!toggle.active && !ui.target && ui.panel==Panel::None)) {
             nextPanel=0;
             pacing.reset();
-            if (!stats && hud.counter.empty()) hud.hide();
+            if (!playing || (!stats && hud.status.empty())) hud.hide();
             else if ((statsChanged || input || (sampleStats && hud.needsRefresh(game))) && (game!=hud.foregroundGame() ||
                      !hud.draw(game,reader,options,nullptr,stats))) hud.hide();
             keys.blocked=true;
@@ -399,7 +494,7 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                 if ((sampleStats && stats) || input || (showWaiting && (lastNotice!=waitingNotice || hud.needsRefresh(game)))) {
                     if (game!=hud.foregroundGame() || !hud.draw(game,reader,options,nullptr,stats,waitingNotice))
                         hud.hide();
-                } else if (statsChanged && hud.counter.empty()) hud.hide();
+                } else if (statsChanged && hud.status.empty()) hud.hide();
                 lastNotice=waitingNotice;
                 pacing.waitForChange();
                 continue;
@@ -413,11 +508,14 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         bool ready=(playerMap || reader.view(camera)) && addr.objects;
         const bool updating=now>=items || now>=actors;
         if (ready && now>=items) {
+            bool rebuilt=false;
+            if (map && mapLayers && !playerMap) reader.beginMap();
             if ((map || toggle.active) &&
-                !reader.refreshItems(map ? Vec3{} : camera.eye(),options[Range]*.01f+5,map,&scene)) {
+                !reader.refreshItems(map ? Vec3{} : camera.eye(),options[Range]*.01f+5,map,&scene,&rebuilt)) {
                 addr.objects=0;
                 ready=false;
             }
+            if (rebuilt && map && mapLayers) layers::populate(reader,quests,locations);
             items=now+(playerMap ? 3000 : map ? 650 : 175);
         }
         if (ready && now>=actors) {
@@ -444,6 +542,14 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         }
         if (ready && !map) {
             ui.heading=camera.axis(3);
+            if (updating && tracked.state && ui.target) {
+                if (auto pos=tracked.position(reader)) ui.target->point=*pos;
+                else {
+                    ui.clearTarget();
+                    tracked={};
+                    tracking.next=tracking.retry=0;
+                }
+            }
             if (ui.target && reader.player) {
                 const bool closeToTarget=ui.target->distance(*reader.player)<3.f;
                 if (trailConfig && trailConfig->enabled) {
@@ -451,18 +557,20 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
                         auto state=reader.menuState(game);
                         if (trailWorld.app && state.app && !state.sameWorld(trailWorld)) {
                             ui.clearTarget();
+                            tracking={};
+                            tracked={};
                         } else if (state.canToggle && !state.paused && !state.page) {
                             trailWorld=state;
                             guiding=true;
                             const bool atEnd=trailConfig->update(dir.c_str(),*reader.player,ui.target->point);
-                            if (closeToTarget && atEnd && std::abs(ui.target->point.y-reader.player->y)<2.f)
+                            if (!tracking.quest && closeToTarget && atEnd && std::abs(ui.target->point.y-reader.player->y)<2.f)
                                 ui.clearTarget();
                         } else if (guiding) {
                             trailConfig->clear(false);
                             guiding=false;
                         }
                     }
-                } else if (closeToTarget) ui.clearTarget();
+                } else if (!tracking.quest && closeToTarget) ui.clearTarget();
             } else if (guiding) {
                 trailConfig->clear(false);
                 guiding=false;
@@ -499,14 +607,22 @@ static void run(HANDLE process,const fs::path& dir,HANDLE stop,HINSTANCE owner) 
         if (!ready) notice=waitingNotice;
         else if (needActors && !addr.actors)
             notice=tr(L"VobLocator    |    Wyszukiwanie NPC…",L"VobLocator    |    Finding NPCs…");
-        if (game!=hud.foregroundGame() || !hud.draw(game,reader,options,ready ? &camera : nullptr,stats,notice)) {
+        if (questPins && questAll && tracking.quest && ui.target && !picking)
+            *questPins={tracking.extra.data(),tracking.extra.size()};
+        const bool drawn=game==hud.foregroundGame() && hud.draw(game,reader,options,ready ? &camera : nullptr,stats,notice);
+        if (questPins) *questPins={};
+        if (!drawn) {
             pacing.reset();
             hud.hide();
             wait=100;
         } else if (map) {
             if (picking && !ui.request && ui.target) {
+                tracking={};
+                questNoticeUntil=0;
+                tracked={};
                 targetMarker=waypointMarker(*ui.target,reader,scene);
-                terrain.place(*ui.target);
+                if (mapLayers && targetMarker) tracked=journal::TrackedActor::fromMarker(reader,*targetMarker);
+                if (!tracked.state) terrain.place(*ui.target);
                 if (guiding) trailConfig->clear(false);
                 guiding=false;
                 trailWorld={};

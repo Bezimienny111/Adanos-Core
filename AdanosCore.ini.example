@@ -1,3 +1,4 @@
 [General]
 ; Auto, Polish, English
 Language=Auto
+StatusFrames=1

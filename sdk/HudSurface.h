@@ -18,7 +18,12 @@ struct WorldIcon {
     bool dead{},center{};
     bool project(const Camera& camera,int width,int height,float& x,float& y) const {
         if (!camera.project(point,width,height,x,y)) return false;
-        if (gap>0) {
+        // A negative gap identifies a tile of a projected silhouette. Keep its
+        // pixel offset relative to the live anchor, even between HUD updates.
+        if (gap<0) {
+            x+=rise;
+            y+=minimum;
+        } else if (gap>0) {
             float tx,ty;
             if (camera.project(point+Vec3{0,rise,0},width,height,tx,ty)) {
                 x=tx;

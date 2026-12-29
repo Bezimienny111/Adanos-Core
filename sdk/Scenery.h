@@ -82,7 +82,8 @@ struct Scenery {
     std::vector<Cell> terrain;
     std::filesystem::path indexPath;
     struct Sheet { uint32_t layer, offset, size; };
-    struct Traits { uint32_t use, bonus; };
+    struct Traits { uint32_t use; uint16_t bonus,teleport{}; };
+    static_assert(sizeof(Traits)==8);
     std::map<uint32_t, Sheet> sheets;
     std::map<std::string, Traits, std::less<>> traits;
     std::map<std::string, std::string, std::less<>> aliases;

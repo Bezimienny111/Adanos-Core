@@ -93,7 +93,7 @@ public:
             line(g,left+(i ? 9 : 3),y+17,caption,selected ? gold : text,choices[i]);
         }
         int hoverTab=layout.tabAt(ui.mouseX,ui.mouseY);
-        for (int n=0;n<TabCount;++n) {
+        for (int n=0;n<MenuTabCount;++n) {
             if (!ui.installed(Plugin(n))) continue;
             int left=layout.tabLeft(n);
             bool selected=n==ui.tab;
@@ -137,6 +137,7 @@ public:
             options.saveFailed ? tr(L"Błąd zapisu INI",L"Could not save INI file") :
             ui.binding ? (ui.conflict ? tr(L"Skrót zajęty lub niedostępny. Wybierz inny.",L"Hotkey in use or unavailable. Choose another.") :
                           tr(L"Naciśnij klawisz lub kombinację. Esc anuluje przypisanie.",L"Press a key or combination. Esc cancels.")) :
+            ui.tab==CoreTab ? tr(L"FPS i diagnostyka, Locator, zadanie i AutoLoot.",L"FPS and metrics, Locator, quest and AutoLoot.") :
             ui.tab==LootTab ? tr(L"Automat startuje wyłączony. PPM obsługuje też gra.",L"Auto loot starts off. The game also uses right-click.") :
             ui.tab==UtilitiesTab ? tr(L"Dopasuj napisy do układu gry. Paski pozostają na miejscu.",L"Match labels to the layout. Bars stay in place.") :
             ui.tab==XpTab ? tr(L"Auto: nad skrótami. Zmień X lub Y, by przesunąć pasek.",L"Auto places it above the hotbar. Adjust X or Y to move it.") :

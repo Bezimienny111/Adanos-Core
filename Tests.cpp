@@ -7,6 +7,9 @@
 #include <cassert>
 #include <chrono>
 #include <cstdio>
+#include <psapi.h>
+#include <tlhelp32.h>
+#pragma comment(lib,"psapi.lib")
 
 using namespace adanos;
 
@@ -69,9 +72,9 @@ static void testPause(Reader& reader,uint8_t* app) {
         app[0x1b20]=2;
         assert(!focus());
         app[0x1b20]=1;
-        state[0x99]=1;
+        state[0x94]=0x10;
         assert(!focus());
-        state[0x99]=0;
+        state[0x94]=0;
         page=7;
         assert(!reader.hudValues(game,true,true,true));
         page=0;
@@ -252,7 +255,8 @@ static void simulatedWorld() {
     assert(reader.items[0].icon=="it_chest_normal" && reader.items[0].title(scene)==L"Stara skrzynia");
 
     uint8_t state[0x1da]{};
-    state[153]=1;
+    // Ardea, 1.3.1: looted orcs and slaves have 0x10 at +0x94 and zero at +0x99.
+    state[0x94]=0x10;
     std::vector<Actor> characters(1000);
     for (auto& actor:characters) {
         actor.scale=1;
@@ -274,7 +278,7 @@ static void simulatedWorld() {
     inventory.id=29;
     inventory.stacks={100000,100040,100080};
     std::array<uint8_t,0xc000> app{};
-    std::array<uint8_t,0xc28> interaction{};
+    std::array<uint8_t,0xc38> interaction{};
     auto set=[&](size_t offset,const auto& value) {
         std::memcpy(app.data()+offset,&value,sizeof(value));
     };
@@ -371,6 +375,28 @@ static void simulatedWorld() {
     reader.beginMap();
     assert(reader.refreshItems({},35,true,&scene) && !reader.items.back().onPage(Bookstand));
     puts("Map: bonus lecterns and stones, duplicate, read and removed markers OK");
+    const auto fixedCount=reader.items.size();
+    point.type=67;
+    layers::addPoints(reader);
+    assert(reader.items.size()==fixedCount);
+    point.used=0;
+    layers::addPoints(reader);
+    assert(reader.items.size()==fixedCount+1 && reader.items.back().layers==Ore);
+    point.type=87;
+    readPoint.id=point.entity;
+    layers::addPoints(reader);
+    assert(reader.items.size()==fixedCount+1);
+    InventoryNode dug{};
+    dug.id=point.entity;
+    auto dugRoot=&dug;
+    std::memcpy(interaction.data()+profile::interaction::digSpots,&dugRoot,sizeof(dugRoot));
+    dug.stacks={first,first+40,first+40};
+    layers::addPoints(reader);
+    assert(reader.items.size()==fixedCount+2 && reader.items.back().layers==Treasure);
+    dug.stacks.end=first;
+    layers::addPoints(reader);
+    assert(reader.items.size()==fixedCount+2);
+    puts("Map: used ore, dug treasures with remaining loot and empty spots OK");
     reader.refreshActors(1000);
     assert(reader.player && reader.player->z==3);
     assert(reader.people.size()==1 && reader.people[0].category==Corpse);
@@ -381,15 +407,24 @@ static void simulatedWorld() {
     assert(reader.people.size()==1);
     inventory.stacks.end=inventory.stacks.begin;
     reader.refreshActors(1100);
-    assert(reader.people[0].empty);
+    assert(reader.people[0].empty && reader.people[0].category==Corpse && reader.blockers.empty());
+    pose.hasRagdoll=0;
+    pose.attitude=1;
+    state[0x94]=0x11;
+    reader.refreshActors(1150);
+    assert(reader.people[0].empty && reader.people[0].category==Corpse && reader.personPoses[0].dead);
     set(0x37b0,uintptr_t(0));
     reader.refreshActors(1200);
     assert(!reader.people[0].empty);
-    state[153]=0;
-    pose.hasRagdoll=0;
+    state[0x94]=0x01;
+    state[0x99]=1;
+    pose.attitude=0;
     pose.height=1.8f;
     reader.refreshActors(1300);
     assert(reader.people[0].category==Npc && reader.blockers.size()==1);
+    state[0x99]=0;
+    state[0x94]=0;
+    puts("Ardea: corpse flag, empty inventory, ragdoll and live NPC OK");
     for (auto [code,expected]:{std::pair{1,Friendly},{2,Npc},{3,Unfriendly},{4,Hostile},{255,Npc}}) {
         pose.attitude=uint8_t(code);
         reader.refreshActors(1350);
@@ -409,13 +444,13 @@ static void simulatedWorld() {
     state[0x1d9]=1;
     reader.refreshActors(1440);
     assert(reader.people[0].category==Companion);
-    state[153]=1;
+    state[0x94]=0x10;
     reader.refreshActors(1460);
     assert(reader.people[0].category==Corpse);
     puts("NPC attitudes, party membership and death priority OK");
     // A displayed character may be missing from the simulation's active set.
     // The verified simulation table also drives UIUtilities' focus HP.
-    state[profile::npc::dead]=0;
+    state[0x94]=0;
     std::vector<uint8_t> simulation(profile::simulation::actors+sizeof(Array));
     set(profile::app::simulation,simulation.data());
     std::memcpy(simulation.data()+profile::simulation::actors,&actorList,sizeof(actorList));
@@ -555,7 +590,7 @@ static void mapMouse(const Scenery& scene) {
             for (int i=0;i<count;++i) {
                 SettingsLayout layout(height,i,group);
                 assert(layout.top(layout.end)<=height-48 && layout.rowAt(56,layout.top(i)+4)==i);
-                assert(layout.option(i)>=0 && layout.option(i)<=TrailLength);
+                assert(layout.option(i)>=0 && layout.option(i)<=QuestAll);
             }
         }
         for (int i=Important;i<Interactive;++i) {
@@ -697,9 +732,23 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     }
     for (int i=0;i<3;++i) click(sx,layout.top(ItemFrame)+4);
     assert(opts[ItemFrame]==1);
-    assert(frameStyle && layout.count()==Acceleration+1 && layout.option(ItemFrame+1)==FrameStyle);
-    assert(layout.option(Acceleration)==Acceleration-1);
+    assert(frameStyle && layout.option(ItemFrame+1)==FrameStyle);
+    assert(layout.option(layout.count()-1)==Acceleration-1);
     opts.loadFrameStyle();
+    if (itemOutlines) {
+        assert(layout.count()==Acceleration+2 && layout.option(ItemFrame+2)==LooseItemStyle);
+        original=opts[LooseItemStyle];
+        for (unsigned i=1;i<=2;++i) {
+            click(sx,layout.top(ItemFrame+2)+4);
+            itemOutlines->enabled=99;
+            opts.loadFrameStyle();
+            assert(opts[LooseItemStyle]==(original+i)%2 && !opts.saveFailed);
+        }
+    } else {
+        assert(layout.count()==Acceleration+1 && layout.option(ItemFrame+2)==AboveItem);
+        assert(!opts[LooseItemStyle]);
+        puts("VobLocator: gold outlines disabled, F6 icons only OK");
+    }
     original=opts[FrameStyle];
     for (unsigned i=1;i<=3;++i) {
         click(sx,layout.top(ItemFrame+1)+4);
@@ -717,17 +766,37 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
         click(layout.x+20+int(page)*layout.tabWidth,layout.y+56);
         assert(hud.draw(mock,world,opts,nullptr) && ui.tab==page);
     };
+    ui.available|=1u<<CoreTab;
+    const auto coreIni=fs::absolute(L"AdanosCore.ini");
+    loadCoreDisplay(coreIni.c_str());
+    const bool originalFrames=statusFrames;
+    assert(hud.draw(mock,world,opts,nullptr));
+    tab(CoreTab);
+    assert(layout.count()==1 && layout.option(0)==StatusFrames);
+    click(sx,layout.top(0)+4);
+    assert(statusFrames!=originalFrames && !opts.saveFailed);
+    statusFrames=originalFrames;
+    loadCoreDisplay(coreIni.c_str());
+    assert(statusFrames!=originalFrames);
+    click(sx,layout.top(0)+4);
+    assert(statusFrames==originalFrames);
     Options mapIni(fs::absolute(L"ItemMap.ini").c_str());
     ui.mapOptionsFile=&mapIni;
     tab(MapTab);
     auto previousSize=opts[Size];
-    assert(modules.lateTrail && trailConfig && mapDisplay && layout.count()==8 && layout.option(5)==GoldenTrail);
+    assert(modules.lateTrail && trailConfig && mapDisplay && questPins && layout.count()==11 && layout.option(7)==GoldenTrail);
+    assert(layout.option(10)==QuestAll);
+    mapIni.change(QuestAll,1);
+    questAll=0;
+    mapIni.loadMapDisplay();
+    assert(questAll);
+    mapIni.change(QuestAll,0);
     assert(layout.option(1)==MapIconSize && layout.option(3)==UsedWheels && layout.option(4)==MapShortcut);
-    assert(layout.option(6)==TrailSize && layout.option(7)==TrailLength);
+    assert(layout.option(8)==TrailSize && layout.option(9)==TrailLength);
     mapIni.change(MapIconSize,68);
     mapIni.change(TrailSize,140);
     mapIni.change(TrailLength,24);
-    for (int slot:{1,6,7}) click(layout.plus+4,layout.top(slot)+4);
+    for (int slot:{1,8,9}) click(layout.plus+4,layout.top(slot)+4);
     *mapDisplay=MapDisplayV1{};
     mapIni.loadMapDisplay();
     assert(opts[Size]==previousSize && mapIni[MapIconSize]==70);
@@ -746,9 +815,9 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     assert(trailConfig->update(testDir.c_str(),{0,0,0},{10,0,10}));
     trailConfig->clear(false);
     trailConfig->clear(true);
-    click(sx,layout.top(5)+4);
+    click(sx,layout.top(7)+4);
     assert(!mapIni[GoldenTrail] && !GetPrivateProfileIntW(L"Main",L"GoldenTrail",1,mapIni.path.c_str()));
-    click(sx,layout.top(5)+4);
+    click(sx,layout.top(7)+4);
     assert(mapIni[GoldenTrail] && GetPrivateProfileIntW(L"Main",L"GoldenTrail",0,mapIni.path.c_str()));
     mapIni.change(MapShortcut,VK_F7);
     click(sx,layout.top(4)+4);
@@ -758,6 +827,20 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     constexpr unsigned mapCode=ctrlKey|'M';
     ui.bindKey(opts,mapCode);
     assert(!ui.binding && ui.mapKey(opts)==mapCode && Options(mapIni.path.c_str())[MapShortcut]==mapCode);
+    assert(layout.option(5)==QuestEnabled && layout.option(6)==QuestShortcut);
+    mapIni.change(QuestEnabled,1);
+    click(sx,layout.top(5)+4);
+    assert(!mapIni[QuestEnabled]);
+    click(sx,layout.top(6)+4);
+    ui.bindKey(opts,mapCode);
+    assert(ui.binding && ui.conflict);
+    ui.bindKey(opts,ctrlKey|'Q');
+    assert(!ui.binding && mapIni[QuestShortcut]==(ctrlKey|'Q') && ui.mapKey(opts)==mapCode);
+    questShortcut=questEnabled=0;
+    mapIni.loadMapDisplay();
+    assert(!questEnabled && questShortcut==(ctrlKey|'Q'));
+    mapIni.change(QuestEnabled,1);
+    mapIni.change(QuestShortcut,rows[QuestShortcut].initial);
     Controls probe;
     assert(!probe.toggleMap(mapCode,true,0) && !probe.toggleMap(mapCode,false,ctrlKey));
     assert(probe.toggleMap(mapCode,true,ctrlKey) && probe.panel==Panel::Map);
@@ -915,7 +998,8 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     puts("F6 clicks, saved toggle, +/-, wheel, F7 drag release and close OK");
     assert(hud.draw(mock,world,opts,&camera) && passive() && !ui.dragging);
     assert(!IsWindowVisible(overlay));
-    hud.counter=L"84 FPS   GPU 49%";
+    statusFrames=true;
+    hud.status.fps=L"84 FPS   GPU 49%";
     assert(hud.draw(mock,world,opts,nullptr));
     assert(static_cast<const uint32_t*>(surface.pixels)[13*1440+18]>>24);
     auto noticePixels=[&] {
@@ -940,7 +1024,29 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     assert(hud.draw(mock,world,opts,nullptr,{},L"VobLocator") && !noticePixels());
     opts.values[Status]=oldStatus;
     puts("VobLocator startup notices, FPS coexistence, clearing and visibility OK");
-    hud.counter.clear();
+    hud.status.quest=L"Śledzone zadanie: Towary Urkrassa  1/3";
+    hud.status.loot=L"AutoLoot";
+    ui.showMarkers=true;
+    opts.values[Status]=1;
+    auto framed=[&](int row) {
+        return static_cast<const uint32_t*>(surface.pixels)[(13+row*26)*1440+18]>>24;
+    };
+    assert(hud.draw(mock,world,opts,&camera));
+    assert(framed(0) && framed(1) && framed(2) && framed(3));
+    hud.status.fps.clear();
+    ui.showMarkers=false;
+    assert(hud.draw(mock,world,opts,nullptr));
+    assert(framed(0) && framed(1) && !framed(2) && !framed(3));
+    assert(surface.dirty.bottom>=113);
+    statusFrames=false;
+    assert(hud.draw(mock,world,opts,nullptr));
+    assert(!framed(0) && !framed(1) && noticePixels());
+    hud.status.quest.clear();
+    assert(hud.draw(mock,world,opts,nullptr) && !noticePixels());
+    hud.status={};
+    statusFrames=originalFrames;
+    opts.values[Status]=oldStatus;
+    puts("Core HUD: F6 persistence, compact FPS/locator/quest/loot rows, text only and clearing OK");
     const HeroVitals bars{{{100,200},{130,150},{45,60}}};
     assert(hud.draw(mock,world,opts,nullptr,{HeroProgress{6250,4,7},bars}));
     assert(hud.vitalValues()==bars && hud.experienceValues()->level==4);
@@ -1071,6 +1177,54 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     assert(preview.Save(L"NpcFrames.png",&png)==Gdiplus::Ok);
     opts.loadFrameStyle();
     puts("VobLocator: five NPC groups, chest icon and glyph, F6, INI and three frame styles OK");
+    if (itemOutlines) {
+        g3::OutlineModels models;
+        models.load(fs::path(gui).parent_path(),nullptr);
+        auto savedOutlines=*itemOutlines;
+        models.bind(*itemOutlines);
+        itemOutlines->enabled=1;
+        std::vector<Object> entries(1000);
+        std::vector<uint8_t> visuals(232*entries.size());
+        Interactions table{};
+        auto start=uintptr_t(entries.data()),base=uintptr_t(visuals.data());
+        table.entries={start,start+336000,start+336000};
+        table.visuals={base,base+232000,base+232000};
+        table.liveCount=1000;
+        crowd.address.objects=uintptr_t(&table);
+        ItemVisual model{};
+        model.matrix[0]=model.matrix[5]=model.matrix[10]=.01f;
+        model.matrix[12]=2; model.matrix[15]=1;
+        const char* modelName="g3_item_health_02.xcmsh:0";
+        const uintptr_t text[]{1,strlen(modelName),uintptr_t(modelName)};
+        memcpy(model.model,text,sizeof(text));
+        memcpy(visuals.data(),&model,sizeof(model));
+        crowd.items.push_back({{2,0,0},Plant,"it_plant_health_02"});
+        crowd.items.back().visualSlot=0;
+        assert(hud.draw(mock,crowd,npcOptions,&camera));
+        auto& icons=surface.front.icons;
+        assert(icons.size()>8 && icons[7].gap<0);
+        for (size_t i=0;i<7;++i) assert(icons[i].gap>=0);
+        unsigned goldPixels=0;
+        for (size_t i=7;i<icons.size();++i) {
+            const auto offset=(i/IconBatch::columns*IconBatch::stride+i%IconBatch::columns)*IconBatch::cell;
+            for (int j=0;j<IconBatch::cell;++j) for (int k=0;k<IconBatch::cell;++k) {
+                uint32_t p=surface.front.atlas[offset+j*IconBatch::stride+k];
+                if ((p>>24)>100 && (p>>24)==((p>>16)&255) && (p&255)<100) ++goldPixels;
+            }
+        }
+        assert(goldPixels>40);
+        const auto startTime=Clock::now();
+        for (int i=0;i<30;++i) assert(hud.draw(mock,crowd,npcOptions,&camera));
+        printf("Outline DLL: plant with %zu tiles, 5 NPCs and 2 chests, %.2f ms per frame\n",icons.size()-7,
+               std::chrono::duration<double,std::milli>(Clock::now()-startTime).count()/30);
+        itemOutlines->enabled=0;
+        assert(hud.draw(mock,crowd,npcOptions,&camera) && icons.size()==8 && icons.back().gap>=0);
+        itemOutlines->enabled=1;
+        model.matrix[12]+=1;
+        memcpy(visuals.data(),&model,sizeof(model));
+        assert(hud.draw(mock,crowd,npcOptions,&camera) && icons.size()==8 && icons.back().gap>=0);
+        *itemOutlines=savedOutlines;
+    }
     auto initialArtwork=surface.artworkRevision;
     for (int i=0;i<3;++i) {
         assert(hud.draw(mock,plants,demo,&camera));
@@ -1115,14 +1269,37 @@ static void mapWindow(const Scenery& scene,const char* gui,Reader& world,const C
     }
     printf("Offline F7 2560x1440, 8021 plants: %.2f ms per draw\n",
            std::chrono::duration<double,std::milli>(Clock::now()-start).count()/12);
+    for (int cycle=1;cycle<=50;++cycle) {
+        ui.panel=Panel::None;
+        ui.clearTarget();
+        hud.hide();
+        ui.panel=Panel::Map;
+        ++plants.itemRevision;
+        ui.chooseTarget(ui.map.x+cycle*3,ui.map.y+150);
+        assert(hud.draw(mock,plants,demo,&camera) && ui.target);
+        if (cycle!=10 && cycle!=30 && cycle!=50) continue;
+        HANDLE self=GetCurrentProcess();
+        PROCESS_MEMORY_COUNTERS_EX usage{};
+        DWORD handles{},threads=0;
+        assert(GetProcessMemoryInfo(self,reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&usage),sizeof(usage)));
+        assert(GetProcessHandleCount(self,&handles));
+        auto list=CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);
+        THREADENTRY32 thread{};
+        thread.dwSize=sizeof(thread);
+        assert(list!=INVALID_HANDLE_VALUE && Thread32First(list,&thread));
+        do { if (thread.th32OwnerProcessID==GetCurrentProcessId()) ++threads; } while (Thread32Next(list,&thread));
+        CloseHandle(list);
+        printf("Map cycle %d: private %zu KiB, handles %lu, GDI %lu, USER %lu, threads %lu\n",
+               cycle,usage.PrivateUsage/1024,handles,GetGuiResources(self,GR_GDIOBJECTS),GetGuiResources(self,GR_USEROBJECTS),threads);
+    }
     hud.hide();
     DestroyWindow(mock);
     puts("Offline mouse messages, camera interruption and passive overlay restored OK");
 }
 
-static Scenery testLocatorData(const fs::path& gui,bool baseOnly) {
+static Scenery testLocatorData(const fs::path& gui,bool baseOnly,g3::Locations* places=nullptr) {
     auto start=GetTickCount64();
-    auto scene=g3::worldData(gui.parent_path(),nullptr,true,baseOnly);
+    auto scene=g3::worldData(gui.parent_path(),nullptr,true,baseOnly,places);
     size_t blocked=0;
     for (const auto& building:scene.buildings) {
         auto a=building.low,b=building.high;
@@ -1138,6 +1315,7 @@ static Scenery testLocatorData(const fs::path& gui,bool baseOnly) {
     assert(scene.labels.contains("it_apple") && scene.tiles.contains("it_apple"));
     assert(scene.traits.contains("it_potion_hpmax") && scene.traits.at("it_potion_hpmax").bonus);
     assert(scene.traits.at("it_apple").use==19 && !scene.traits.at("it_apple").bonus);
+    if (baseOnly) assert(scene.traits.at("it_teleport_ardea").teleport);
     assert(scene.aliases.at("@afb494ac7a569f40b12c6aebf0a0d2d6")=="it_potion_health");
     assert(scene.tiles.at("@afb494ac7a569f40b12c6aebf0a0d2d6")==scene.tiles.at("it_potion_health"));
     assert(scene.labels.at("@afb494ac7a569f40b12c6aebf0a0d2d6")==scene.labels.at("it_potion_health"));
@@ -1243,13 +1421,49 @@ static void standaloneMap(const fs::path& gui) {
     {
         auto loaded=std::move(scene);
         scene={};
+        HudSurface pixels;
         Hud hud(scene,gui,ui,modules.features);
+        hud.route(&pixels);
         scene=std::move(loaded);
         hud.prepareIcons();
         assert(hud.draw(mock,reader,options,&camera));
         auto apple=onMap(reader.items[0].position);
         assert(mapDisplay);
         int px=ui.map.x+int(apple.u*ui.map.size),py=ui.map.y+int(apple.v*ui.map.size);
+        assert(mapLayers);
+        // A mission tag or chest type must not add a border to the same artwork.
+        options.values[Images]=1;
+        (*mapDisplay)[MapIconSize]=24;
+        auto iconPixels=[&](Category category,uint8_t layers) {
+            reader.items[0].category=category;
+            reader.items[0].layers=layers;
+            ++reader.itemRevision;
+            assert(hud.draw(mock,reader,options,&camera));
+            const auto* data=static_cast<const uint32_t*>(pixels.pixels);
+            std::vector<uint32_t> result;
+            for (int y=py-16;y<py+16;++y)
+                result.insert(result.end(),data+y*1280+px-16,data+y*1280+px+16);
+            return result;
+        };
+        const auto plain=iconPixels(RarePlant,0);
+        assert(plain!=iconPixels(Food,0));
+        assert(plain==iconPixels(Food,Mission));
+        assert(plain==iconPixels(Chest,Mission));
+        puts("ItemMap: quest item and chest render identical unframed artwork OK");
+        for (int i=QuestLayer;i<=TreasureLayer;++i) {
+            ui.filter=i;
+            reader.items[0].layers=uint8_t(1u<<(i-QuestLayer));
+            reader.items[0].category=i<=BossLayer ? Npc : Interactive;
+            ++reader.itemRevision;
+            ui.clearTarget();
+            ui.chooseTarget(px,py);
+            assert(hud.draw(mock,reader,options,&camera));
+            assert(ui.target && ui.target->object);
+            assert(ui.map.categoryAt(ui.map.legend+5,ui.map.row(i)+4)==i);
+        }
+        reader.items[0].layers=0;
+        ui.filter=AllItems;
+        ui.clearTarget();
         for (auto category:{Food,RarePlant}) {
             reader.items[0].category=category;
             ++reader.itemRevision;
@@ -1315,7 +1529,289 @@ static void standaloneMap(const fs::path& gui) {
     printf("Standalone map DLL: %s names, grid, filters, zoom and pins OK\n",englishUI ? "English" : "Polish");
 }
 
+static void testJournal() {
+    Reader reader(GetCurrentProcess());
+    std::vector<uint8_t> app(0x4000),sim(0x10300),state(0x200);
+    auto put=[](uint8_t* addr,auto value) { std::memcpy(addr,&value,sizeof(value)); };
+    reader.address.app=uintptr_t(app.data());
+    uint8_t page[0x80]{},row[24]{8,'T','E','S','T'};
+    put(app.data()+profile::app::journal,uintptr_t(page));
+    app[profile::app::page]=4;
+    std::memcpy(page+0x48,row,sizeof(row));
+    auto start=uintptr_t(row);
+    put(page+0x60,Array{start,start+24,start+24});
+    assert(journal::selected(reader)=="test");
+    app[profile::app::hasHover]=1;
+    put(app.data()+profile::app::hover,0x4f98);
+    assert(journal::selected(reader,true)=="test");
+    put(app.data()+profile::app::hover+4,-1);
+    assert(journal::selected(reader,true).empty());
+    put(app.data()+profile::app::hover+4,1);
+    assert(journal::selected(reader,true).empty());
+    put(app.data()+profile::app::hover+4,0);
+    row[1]='B';
+    assert(journal::selected(reader,true)=="best");
+    journal::Clicks clicks;
+    assert(!clicks.twice("a",10) && !clicks.twice("b",20) && clicks.twice("b",30));
+    assert(!clicks.twice("b",40) && !clicks.twice("b",41+GetDoubleClickTime()));
+    assert(journal::selected(reader).empty());
+    row[1]='T';
+    page[0x40]=1;
+    assert(journal::selected(reader).empty());
+    assert(journal::selected(reader,true).empty());
+    auto delivery=journal::parse("Name=Test\nType=0\nDeliveryEntities=A;B\nDeliveryAmounts=3;1\nDestinationEntity=Jens\n");
+    assert(delivery.remaining({3,0}).names==std::vector<std::string>{"b"});
+    assert(delivery.remaining({3,0}).amounts==std::vector<int>{1});
+    assert(delivery.remaining({1,1}).amounts==std::vector<int>{2});
+    assert(delivery.remaining({3,1}).matches("jens") && delivery.remaining({2,1}).matches("a"));
+    assert(delivery.remaining({3}).names.size()==2);
+    auto kill=journal::parse("Type=2\nDeliveryEntities=Wolf;Boar\nDeliveryAmounts=12;2\nDestinationEntity=Guard");
+    assert(kill.remaining({11,2}).matches("wolf") && kill.remaining({12,2}).matches("guard"));
+    auto quest=journal::parse("Type=2\nDeliveryEntities=Wolf\nDeliveryAmounts=12\nDestinationEntity=PC_Hero");
+    assert(quest.remaining({12}).names.empty());
+    layers::QuestNode node{};
+    std::memcpy(node.name,row,sizeof(row));
+    node.status=1;
+    int counters[]{11,2};
+    auto begin=uintptr_t(counters);
+    node.counters={begin,begin+8,begin+8};
+    put(app.data()+profile::app::progressOwner,uintptr_t(sim.data()));
+    put(sim.data()+profile::progress::questStates,uintptr_t(&node));
+    assert(layers::findQuest(reader,"test")->status==1 && !layers::findQuest(reader,"absent"));
+    layers::Progress progress;
+    assert(kill.remaining(progress.counts(reader,kill,node)).matches("wolf"));
+    node.counters.end=begin+4;
+    counters[0]=12;
+    auto partial=kill.remaining(progress.counts(reader,kill,node));
+    assert(!partial.matches("wolf") && partial.matches("boar") && !partial.returning);
+    node.counters.end=begin+8;
+    counters[0]=11;
+    node.status=2;
+    assert(layers::findQuest(reader,"test")->status==2);
+    layers::CatalogEntry item{};
+    item.name[0]=2;
+    item.name[1]='A';
+    auto entry=uintptr_t(&item);
+    Array catalog{entry,entry+sizeof(item),entry+sizeof(item)};
+    put(app.data()+profile::app::npcBodies+profile::npc::catalog,uintptr_t(&catalog));
+    put(app.data()+profile::app::interaction,uintptr_t(sim.data()));
+    layers::HeroStack bag[2]{};
+    bag[0].amount=1;
+    bag[1].amount=2;
+    begin=uintptr_t(bag);
+    put(sim.data()+profile::interaction::heroStacks,Array{begin,begin+sizeof(bag),begin+sizeof(bag)});
+    assert(progress.inventory(reader) && progress.amounts.at("a")==3);
+    assert(delivery.remaining(progress.counts(reader,delivery,node)).matches("b"));
+    puts("Journal hover, stacked inventory, combat counters, return and status OK");
+
+    Actor actor{};
+    actor.state=uintptr_t(state.data());
+    auto table=uintptr_t(&actor);
+    put(app.data()+profile::app::simulation,uintptr_t(sim.data()));
+    put(sim.data()+profile::simulation::actors,Array{table,table+sizeof(actor),table+sizeof(actor)});
+    journal::TrackedActor tracked{uintptr_t(sim.data()),table,actor.state,0};
+    actor.position.x=42.f;
+    assert(tracked.position(reader)->x==42.f);
+    state[0x94]=0x10;
+    assert(!tracked.position(reader));
+    tracked.corpse=true;
+    assert(tracked.position(reader));
+    tracked.corpse=false;
+    state[0x94]=0;
+    state[profile::npc::member]=state[profile::npc::following]=1;
+    assert(layers::travelling(reader,actor.state));
+    state[profile::npc::waiting]=1;
+    assert(!layers::travelling(reader,actor.state));
+    journal::Name name{};
+    name.kind=1;
+    name.text[0]=8;
+    std::memcpy(name.text+1,"Jens",4);
+    put(sim.data()+profile::simulation::nameBlocks,uintptr_t(&name));
+    put(sim.data()+profile::simulation::nameCount,size_t(1));
+    reader.address.objects=uintptr_t(sim.data());
+    put(app.data()+profile::app::objects,reader.address.objects);
+    app[profile::app::playerValid]=1;
+    auto skins=journal::parse("Name=Test\nType=0\nDeliveryEntities=A\nDeliveryAmounts=3\nDestinationEntity=Jens");
+    node.status=1;
+    layers::Tracker tracker;
+    tracker.quest=&skins;
+    tracker.world=reader.address.objects;
+    std::optional<Waypoint> target;
+    Scenery scene;
+    scene.labels["jens"]=L"Jens";
+    auto hunt=journal::parse("Type=2\nDeliveryEntities=Jens\nDeliveryAmounts=1");
+    assert(layers::targets(reader,hunt,scene).size()==1);
+    state[0x94]=0x10;
+    assert(layers::targets(reader,hunt,scene).empty());
+    state[0x94]=0;
+    puts("Quest targets: dead actors excluded from hunt OK");
+    auto update=[&](ULONGLONG now) {return tracker.update(GetCurrentProcess(),reader,scene,now,target,tracked);};
+    assert(update(100) && target && target->point.x==42 && target->name.ends_with(L"Jens"));
+    assert(!update(600) && tracked.state);
+    put(sim.data()+profile::progress::questStates,uintptr_t{});
+    assert(update(700) && !target && tracker.quest && tracker.extra.empty() && !tracked.state);
+    put(sim.data()+profile::progress::questStates,uintptr_t(&node));
+    assert(update(800) && target && tracked.state);
+    bag[1].amount=1;
+    assert(update(1100) && !target && tracker.quest && !tracked.state);
+    bag[1].amount=2;
+    assert(update(1600) && target && tracked.state);
+    node.status=2;
+    assert(update(2100) && !target && !tracker.quest && !tracked.state);
+    auto unknown=journal::parse("Name=Test\nType=99\nLogTopic=X");
+    scene.labels["topic:x"]=L"Title";
+    node.status=1;
+    tracker.quest=&unknown;
+    tracker.world=reader.address.objects;
+    target=Waypoint{{},L"Old",true};
+    assert(update(2200) && !target && tracker.unavailable && tracker.description(scene)==L"Title");
+    ++tracker.world;
+    assert(update(2300) && !tracker.quest);
+    {
+        Actor pair[2]{actor,actor};
+        pair[1].position.x=64;
+        std::vector<uint8_t> receiverState(0x200);
+        pair[1].state=uintptr_t(receiverState.data());
+        journal::Name people[2]{name,name};
+        people[1].slot=1;
+        std::memcpy(people[1].text+1,"Bram",4);
+        auto first=uintptr_t(pair);
+        put(sim.data()+profile::simulation::actors,Array{first,first+sizeof(pair),first+sizeof(pair)});
+        put(sim.data()+profile::simulation::nameBlocks,uintptr_t(people));
+        put(sim.data()+profile::simulation::nameCount,size_t(2));
+        auto escort=journal::parse("Name=Test\nType=6\nDeliveryEntities=Jens\nDestinationEntity=Bram");
+        auto selected=[&] {
+            auto pins=layers::targets(reader,escort,scene);
+            assert(pins.size()==1);
+            return pins.front().actor.slot;
+        };
+        assert(selected()==0);
+        state[profile::npc::waiting]=0;
+        assert(selected()==1);
+        state[profile::npc::following]=0;
+        assert(selected()==0);
+        put(sim.data()+profile::simulation::actors,Array{table,table+sizeof(actor),table+sizeof(actor)});
+        put(sim.data()+profile::simulation::nameBlocks,uintptr_t(&name));
+        put(sim.data()+profile::simulation::nameCount,size_t(1));
+        puts("Escort: waiting, following hero, separated OK");
+    }
+    tracker.quest=&kill;
+    tracker.counts={12};
+    assert(tracker.description(scene,true).find(L"?/2")!=std::wstring::npos);
+    tracker={};
+    tracker.candidates={{{{1,0,0},L"Left",true},{}},{{{9,0,0},L"Right",true},{}}};
+    assert(tracker.choose({},target,tracked) && target->name==L"Left" && tracker.extra.empty());
+    questAll=1;
+    assert(tracker.choose({8,0,0},target,tracked) && target->name==L"Right");
+    assert(tracker.extra.size()==1 && tracker.extra[0].x==1);
+    questAll=0;
+    assert(!tracker.choose({8,0,0},target,tracked) && tracker.extra.empty());
+    puts("Quest pins: nearest changes with player position, all excludes primary, toggle OK");
+    tracker={};
+    tracker.quest=&delivery;
+    tracker.counts={2,0};
+    for (int i=1;i<=10;++i)
+        tracker.candidates.push_back({{{float(i),0,0},L"Item",true},{},i<=5 ? "a" : "b"});
+    questAll=1;
+    assert(tracker.choose({},target,tracked) && target->point.x==1 && tracker.extra.size()==3);
+    for (auto p:tracker.extra) assert(p.x==2 || p.x==6 || p.x==7);
+    assert(tracker.choose({11,0,0},target,tracked) && target->point.x==10 && tracker.extra.size()==3);
+    for (auto p:tracker.extra) assert(p.x==9 || p.x==4 || p.x==5);
+    questAll=0;
+    puts("Item pins: nearest 2x missing per type including primary, movement OK");
+    puts("Tracked quest: hand-in, stable NPC, missing item, regained item and success OK");
+    actor.state=0;
+    assert(!tracked.position(reader));
+}
+
+static void testMapLayers() {
+    mapLayers=true;
+    assert(layers::boss("dragon") && layers::boss("trex_lord") && !layers::boss("dragon_egg"));
+    Marker marker{{},Npc};
+    marker.layers=Boss|Objective;
+    assert(marker.onPage(BossLayer) && marker.onPage(QuestLayer) && marker.onPage(Important));
+    assert(!marker.onPage(OreLayer) && !marker.onPage(MissionLayer));
+    for (int i=firstFilter();i<=TreasureLayer;++i) {
+        MapLayout layout(1280,720,{},i);
+        assert(layout.categoryAt(layout.legend+5,layout.row(i)+4)==i);
+        assert(layout.categoryAt(0,0)<firstFilter());
+    }
+
+    Reader reader(GetCurrentProcess());
+    layers::Names wanted{"it_delivery"};
+    layers::Inventory inventory(reader,wanted,false);
+    layers::Id id{12};
+    inventory.wanted.emplace(id,"it_delivery");
+    uint8_t stack[64]{12};
+    stack[20]=1;
+    auto address=uintptr_t(stack);
+    inventory.prototypes.resize(2);
+    auto& prototype=inventory.prototypes[1];
+    prototype.present=1;
+    prototype.stacks={address,address+64,address+64};
+    assert(inventory.carried(1)=="it_delivery");
+    assert(inventory.carried(1,true).empty());
+    InventoryNode rolled{};
+    rolled.id=1;
+    inventory.bodies=inventory.containers=uintptr_t(&rolled);
+    assert(inventory.carried(1).empty());
+    Object chest{};
+    chest.placedStacks={address,address+28,address+28};
+    assert(inventory.stored(1,chest).empty() && inventory.stored(2,chest)=="it_delivery");
+    assert(!inventory.hasLoot(1,chest,"it_delivery") && inventory.hasLoot(2,chest,"it_delivery"));
+    rolled.stacks={address,address+40,address+40};
+    assert(inventory.carried(1)=="it_delivery" && inventory.stored(1,chest)=="it_delivery");
+    assert(inventory.carried(1,true)=="it_delivery" && inventory.hasLoot(1,chest,"it_delivery"));
+    assert(!inventory.hasLoot(1,chest,"it_gold"));
+    stack[20]=0;
+    assert(inventory.carried(1).empty());
+    mapLayers=false;
+    assert(!marker.onPage(Important) && firstFilter()==Important);
+}
+
+static void testOutlines(const fs::path& data) {
+    g3::OutlineModels models;
+    models.load(data,nullptr);
+    auto bottle=models.find("g3_item_potion_empty_01.xcmsh",false);
+    auto leaf=models.find("g3_item_health_02.xcmsh",true);
+    auto sword=models.find("g3_weapon_1h_sword_01.xcmsh",false);
+    assert(bottle && !bottle->parts.empty() && sword && !sword->parts.empty());
+    assert(leaf && !leaf->parts.empty() && leaf->parts.front().mask);
+    assert(!models.find("unknown.xact",false));
+    ItemVisual visual{};
+    visual.matrix[0]=visual.matrix[5]=visual.matrix[10]=.01f;
+    visual.matrix[15]=1;
+    Camera camera{{1,0,0,0, 0,1,0,0, 0,0,0,1, 0,0,.2f,3}};
+    ItemOutline shape;
+    assert(shape.project(*bottle,visual,camera,900,900,200));
+    assert(shape.w>20 && shape.h>30 && shape.image()[shape.w*(450-shape.top)+450-shape.left]==0);
+    assert(shape.image().front()==0);
+    assert(shape.project(*sword,visual,camera,900,900,200));
+    assert(shape.project(*leaf,visual,camera,900,900,200));
+    auto masked=shape.image();
+    auto solid=*leaf;
+    for (auto& part:solid.parts) part.mask=nullptr;
+    assert(shape.project(solid,visual,camera,900,900,200) && masked!=shape.image());
+    visual.matrix[14]=-5;
+    assert(!shape.project(*bottle,visual,camera,900,900,200));
+    float x,y;
+    WorldIcon tile{{},-24,-1,18};
+    assert(tile.project(camera,900,900,x,y) && x==426 && y==468);
+    assert(!isLoose(Chest) && !isLoose(Interactive) && !isLoose(Corpse) && !isLoose(Npc));
+    puts("Outlines OK: transparent interior, plant alpha, sword, rear clipping, tile placement");
+}
+
 static void offlineTests(const char* gui) {
+    testOutlines(fs::path(gui).parent_path());
+    testMapLayers();
+    testJournal();
+    auto destinations=journal::load(fs::path(gui).parent_path());
+    assert(destinations.at("bufford_wolves").matches("kapdun_wolf"));
+    assert(!destinations.at("bufford_wolves").matches("zz_dummy_kapdun_wolf"));
+    assert(destinations.at("kapdun_urkrasssupplies").matches("it_urkrass_supply"));
+    assert(journal::parse("Type=10\nDeliveryEntities=Ardea").matches("ardea"));
+    assert(journal::parse("Type=11\nDestinationEntity=Chest\nDeliveryEntities=It_Gold").matches("chest"));
+    assert(journal::parse("Type=2\nDeliveryEntities=A;Hero;B;\r\n").names.size()==2);
     assert(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)));
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token{};
@@ -1335,12 +1831,55 @@ static void offlineTests(const char* gui) {
             standaloneMap(gui);
         }
         englishUI=false;
-        auto scene=testLocatorData(gui,false);
+        auto locations=journal::requestedLocations(destinations);
+        auto scene=testLocatorData(gui,false,&locations);
         g3::MapTerrain terrain;
         auto start=GetTickCount64();
         terrain.load(fs::path(gui).parent_path(),nullptr);
         printf("Native terrain: %zu cells, %llu ms\n",terrain.size(),GetTickCount64()-start);
         assert(terrain.size()>500);
+        locations.placeEnclaves(terrain);
+        assert(!locations.areas.at("xardas_tower").empty());
+        assert(!locations.areas.at("bram_huntwolvescheckpoint").empty());
+        assert(!locations.enclaves.at("ardea").empty());
+        Reader offline(GetCurrentProcess());
+        auto xardas=layers::targets(offline,destinations.at("xardas_findxardas"),scene,locations);
+        assert(xardas.size()==1 && xardas[0].waypoint.point.z>1400);
+        auto liberated=layers::targets(offline,destinations.at("ardea_revolution"),scene,locations);
+        assert(liberated.size()==1);
+        auto file=trail::selectCache(fs::path(gui).parent_path().parent_path()/L"Adanos/cache/navmesh");
+        trail::Navigation navigation;
+        bool nav=!file.empty() && navigation.load(file);
+        if (nav) {
+            const auto tower=xardas.front().waypoint.point;
+            bool reachable=false;
+            for (auto offset:{Vec3{10,0,0},Vec3{-10,0,0},Vec3{0,0,10},Vec3{0,0,-10}}) {
+                if (!navigation.path(tower+offset,tower).empty()) { reachable=true;break; }
+            }
+            printf("Xardas local approach: %s\n",reachable ? "OK" : "no nearby start");
+        }
+        for (auto kind:{journal::Quest::Area,journal::Quest::Follow,journal::Quest::Enclave}) {
+            size_t found=0,total=0,snapped=0;
+            for (const auto& [id,q]:destinations) {
+                if (q.kind!=kind) continue;
+                if (q.kind==journal::Quest::Area && q.destination=="adanos_gate") continue;
+                ++total;
+                auto points=layers::targets(offline,q,scene,locations);
+                if (points.empty()) {printf("No static point: %s\n",id.c_str());continue;}
+                ++found;
+                if (nav && std::any_of(points.begin(),points.end(),[&](const auto& pin) {
+                    return navigation.snap(pin.waypoint.point,true).ref!=0;
+                })) ++snapped;
+                else if (nav) printf("No nearby polygon: %s\n",id.c_str());
+            }
+            if (kind==journal::Quest::Follow) assert(found>=50);
+            printf("Locations kind %d: %zu / %zu, %zu near navmesh\n",int(kind),found,total,snapped);
+        }
+        assert(locations.areas.at("adanos_gate").size()==1);
+        assert(destinations.at("adanos_opengate").kind==journal::Quest::Area);
+        assert(destinations.at("adanos_opengatexardasdead").kind==journal::Quest::Area);
+        assert(!locations.areas.at("fp_hammer_mine").empty());
+        puts("Report: both Adanos gate objectives resolved OK");
         {
             auto y=terrain.ground({-2.915f,0,-2.043f});
             assert(y && std::abs(*y+1.88f)<.2f);
@@ -1435,8 +1974,8 @@ static void offlineTests(const char* gui) {
         for (bool english:{false,true}) {
             englishUI=english;
             Controls menu;
-            menu.available=(1u<<TabCount)-1;
-            for (int tab=0;tab<TabCount;++tab) {
+            menu.available=(1u<<MenuTabCount)-1;
+            for (int tab=0;tab<MenuTabCount;++tab) {
                 menu.tab=Plugin(tab);
                 menu.selected=0;
                 do {
@@ -1568,7 +2107,7 @@ static void testBodies() {
     assert(reader.emptyInventory(root,29));
 }
 
-static int checkCamera(DWORD pid) {
+static int checkCamera(DWORD pid,HWND journalWindow=nullptr) {
     HANDLE process=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ,FALSE,pid);
     if (!process) return 1;
     wchar_t file[MAX_PATH];
@@ -1577,6 +2116,57 @@ static int checkCamera(DWORD pid) {
     if (QueryFullProcessImageNameW(process,0,file,&length) &&
         !_wcsicmp(fs::path(file).filename().c_str(),L"adanos.exe") && inspectEngine(file).supported()) {
         Reader reader(process);
+        if (journalWindow) {
+            DWORD owner{};
+            GetWindowThreadProcessId(journalWindow,&owner);
+            reader.address.app=uintptr_t(GetWindowLongPtrW(journalWindow,GWLP_USERDATA));
+            if (owner==pid && reader.get(reader.address.app+profile::app::objects,reader.address.objects)) {
+                const auto id=journal::selected(reader);
+                auto quests=journal::load(fs::path(file).parent_path().parent_path()/L"Data");
+                printf("Selected %s, definitions %zu\n",id.c_str(),quests.size());
+                mapLayers=true;
+                if (reader.refreshItems({},0,true)) {
+                    auto start=GetTickCount64();
+                    layers::populate(reader,quests);
+                    printf("Map extras: %llu ms\n",GetTickCount64()-start);
+                    for (int layer=QuestLayer;layer<=TreasureLayer;++layer) {
+                        int count=0,npcs=0,chests=0,wolves=0,supplies=0;
+                        for (const auto& m:reader.items) if (m.onPage(layer)) {
+                            ++count;
+                            npcs+=m.category==Npc;
+                            chests+=isChest(m.category);
+                            wolves+=m.name=="kapdun_wolf";
+                            supplies+=m.name=="it_urkrass_supply";
+                        }
+                        printf("Layer %d: %d total (%d NPC, %d containers, %d wolves, %d supplies)\n",
+                            layer,count,npcs,chests,wolves,supplies);
+                    }
+                    if (id.empty()) result=0;
+                }
+                if (auto q=quests.find(id);q!=quests.end()) {
+                    layers::Progress progress;
+                    auto node=layers::findQuest(reader,id);
+                    if (!node || node->status!=1 || !progress.inventory(reader)) return 8;
+                    auto counts=progress.counts(reader,q->second,*node);
+                    printf("Active quest, hover %s, inventory %zu types, counts:",journal::selected(reader,true).c_str(),progress.amounts.size());
+                    for (int count:counts) printf(" %d",count);
+                    puts("");
+                    journal::TrackedActor tracked;
+                    reader.refreshPlayer();
+                    layers::Tracker tracker;
+                    tracker.candidates=layers::targets(reader,q->second.remaining(counts),Scenery{});
+                    std::optional<Waypoint> point;
+                    if (reader.player && tracker.choose(*reader.player,point,tracked) && point) {
+                        assert(!tracked.state || tracked.position(reader).has_value());
+                        printf("Target %ls (%.2f %.2f %.2f), %.1f m\n",point->name.c_str(),
+                            point->point.x,point->point.y,point->point.z,point->distance(*reader.player));
+                        result=0;
+                    }
+                }
+            }
+            CloseHandle(process);
+            return result;
+        }
         for (int pass=0;pass<3 && !reader.address.view;++pass) reader.discover();
         Camera camera{};
         reader.refreshPlayer();
@@ -1596,6 +2186,8 @@ static int checkCamera(DWORD pid) {
 }
 
 int main(int argc, char** argv) {
+    if (argc==4 && !strcmp(argv[1],"--quest"))
+        return checkCamera(std::strtoul(argv[2],nullptr,10),reinterpret_cast<HWND>(std::strtoull(argv[3],nullptr,10)));
     if (argc==3 && !strcmp(argv[1],"--camera")) return checkCamera(std::strtoul(argv[2],nullptr,10));
     setvbuf(stdout,nullptr,_IONBF,0);
     using namespace std::chrono_literals;

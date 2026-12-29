@@ -8,6 +8,12 @@
 #include <tuple>
 
 namespace adanos {
+struct StatusText {
+    std::wstring fps,quest,loot,help;
+    bool empty() const { return fps.empty() && quest.empty() && loot.empty() && help.empty(); }
+    bool operator==(const StatusText&) const=default;
+};
+
 struct Frame {
     Hud& hud;
     Gdiplus::Graphics& g;
@@ -52,7 +58,7 @@ class Hud {
     std::optional<HeroVitals> displayedVitals;
     Draw experience{},utilities{};
     HudSurface* output{};
-    std::wstring lastCounter;
+    std::wstring lastLocator;
 
     void clearRegion(const RECT& area) {
         auto* pixels=static_cast<uint32_t*>(bits);
@@ -192,15 +198,64 @@ class Hud {
         g.DrawString(value,-1,&font,PointF(float(x),float(y+1)),format,&shadow);
         g.DrawString(value,-1,&font,PointF(float(x),float(y)),format,&ink);
     }
+    std::wstring locatorLine;
 public:
-    std::wstring counter;
     Draw focusDraw{};
     std::optional<Vital> displayedFocus;
     RECT previousFocus{};
 private:
     HHOOK inputHook{};
     bool fullscreen{};
+    // Keep the API 1 layout through fullscreen for already installed modules.
+    StatusText lastStatus;
+    RECT previousStatus{};
+    bool lastFramed=false;
+    int lineWidths[5]{};
+
+    RECT drawStatus(Gdiplus::Graphics& g,const RECT& client) {
+        using namespace Gdiplus;
+        const bool changed=lastCount<0 || status!=lastStatus || locatorLine!=lastLocator || statusFrames!=lastFramed;
+        const bool panel=ui.panel!=Panel::None;
+        const std::wstring* lines[]{&status.fps,&locatorLine,&status.quest,&status.loot,&status.help};
+        RECT area{};
+        int top=12;
+        for (size_t i=0;i<std::size(lines);++i) {
+            const auto& line=*lines[i];
+            if (line.empty() || (panel && i!=1)) continue;
+            if (changed) {
+                RectF extent;
+                g.MeasureString(line.c_str(),-1,&labels,PointF{},&extent);
+                lineWidths[i]=std::min(int(extent.Width)+18,width-32);
+            }
+            const int w=lineWidths[i];
+            if (w<=16) break;
+            if (statusFrames) {
+                SolidBrush fill(Color(212,15,19,23));
+                Pen edge(Color(194,173,140,83),1.f);
+                g.FillRectangle(&fill,16,top,w,23);
+                g.DrawRectangle(&edge,16,top,w-1,22);
+            }
+            auto saved=g.Save();
+            g.SetClip(Rect(16,top,w,23),CombineModeIntersect);
+            label(g,labels,24,top+3,RGB(255,230,167),line.c_str(),255,false);
+            g.Restore(saved);
+            area.right=std::max(area.right,LONG(16+w+1));
+            area.bottom=top+24;
+            top+=26;
+        }
+        IntersectRect(&area,&area,&client);
+        RECT dirty{};
+        if (changed || !EqualRect(&area,&previousStatus)) {
+            UnionRect(&dirty,&area,&previousStatus);
+            lastStatus=status;
+            lastLocator=locatorLine;
+            lastFramed=statusFrames;
+        }
+        previousStatus=area;
+        return dirty;
+    }
 public:
+    StatusText status;
     bool needsRefresh(HWND game) const {
         RECT client{};
         POINT origin{};
@@ -213,8 +268,7 @@ public:
         if (output) output->hide();
         output=next;
         lastCount=-1;
-        counter.clear();
-        lastCounter.clear();
+        status={};
         // Reset WS_EX_LAYERED before returning from constant alpha to UpdateLayeredWindow.
         auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
         SetWindowLongPtrW(window,GWL_EXSTYLE,style & ~LONG_PTR(WS_EX_LAYERED));
@@ -292,9 +346,9 @@ public:
         if (!focusDraw || !options[UiEnabled] || !options[UiFocus]) stats.focus.reset();
         const bool locatorStatus=features.locator && ui.panel==Panel::None && ui.showMarkers && options[Status];
         if (!locatorStatus) locatorNotice=nullptr;
-        bool worldView=(camera || stats || !counter.empty() || locatorNotice) && ui.panel==Panel::None;
+        bool worldView=(camera || stats || !status.empty() || locatorNotice) && ui.panel==Panel::None;
         bool partial=worldView && lastCount>=0 && origin.x==previousOrigin.x && origin.y==previousOrigin.y;
-        RECT statusArea{0,0,std::min(840L,rect.right),std::min(90L,rect.bottom)};
+        const RECT statusArea=previousStatus;
         RECT current{};
         if (partial) {
             clearRegion(previousIcons);
@@ -363,39 +417,26 @@ public:
             if (ui.panel==Panel::None && ui.showMarkers && features.locator) features.locator(frame);
             if (features.map && (interactive || (ui.panel==Panel::None && ui.target))) features.map(frame);
         }
-        if (locatorNotice) {
-            label(g,labels,18,39,RGB(255,231,173),locatorNotice,245,false);
-            // Erase the notice on the first normal frame even with zero markers.
-            UnionRect(&current,&current,&statusArea);
-        } else if ((camera && locatorStatus) ||
-            (!camera && !stats && counter.empty() && ui.panel!=Panel::Settings && (ui.panel==Panel::Map || !features.locator))) {
+        if (locatorNotice) locatorLine=locatorNotice;
+        else if (camera && locatorStatus) {
             wchar_t text[96];
-            if (camera) swprintf_s(text,L"VobLocator    %u m    |    %d",options[Range]/100,count);
-            else wcscpy_s(text,tr(L"Adanos    |    czekam na świat gry",L"Adanos    |    waiting for the game world"));
-            label(g,labels,18,39,RGB(255,231,173),text,200,false);
-        }
-        if (!counter.empty()) {
-            Gdiplus::RectF extent;
-            g.MeasureString(counter.c_str(),-1,&labels,Gdiplus::PointF{},&extent);
-            Gdiplus::SolidBrush strip(Gdiplus::Color(218,0,0,0));
-            int top=output ? 12 : 62;
-            g.FillRectangle(&strip,16,top,int(extent.Width)+18,23);
-            label(g,labels,24,top+3,RGB(255,230,167),counter.c_str(),255,false);
-        }
+            swprintf_s(text,L"VobLocator    %u m    |    %d",options[Range]/100,count);
+            locatorLine=text;
+        } else if (!camera && !stats && status.empty() && ui.panel!=Panel::Settings && (ui.panel==Panel::Map || !features.locator))
+            locatorLine=tr(L"Adanos    |    czekam na świat gry",L"Adanos    |    waiting for the game world");
+        else locatorLine.clear();
+        const auto statusDirty=drawStatus(g,rect);
         g.Flush(Gdiplus::FlushIntentionSync);
         SIZE pixels{width,height};
         POINT zero{};
         BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
-        // Include old positions to erase moving or removed markers. The counter
-        // only expands the dirty region when its text changes.
+        // Include old positions to erase moving or removed markers.
         IntersectRect(&current,&current,&rect);
         RECT dirty{};
         UnionRect(&dirty,&previousIcons,&current);
         UnionRect(&dirty,&dirty,&focusDirty);
         if (!output) UnionRect(&dirty,&dirty,&statsDirty);
-        if (counter!=lastCounter || (options[Status] && (lastCount!=count || lastRange!=options[Range])))
-            UnionRect(&dirty,&dirty,&statusArea);
-        lastCounter=counter;
+        UnionRect(&dirty,&dirty,&statusDirty);
         const bool full=interactive && coversMonitor(game);
         if (output) {
             output->publish(bits,width,height,partial ? dirty : rect,partial ? statsDirty : RECT{},

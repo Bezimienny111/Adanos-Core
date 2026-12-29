@@ -60,7 +60,10 @@ struct Object {
     uint8_t keyId[20];
     uint8_t hasKey, reserved4[7];
     uint8_t lootGenerated;
-    uint8_t tail[75];
+    uint8_t reserved5[3];
+    Array treasureSets;
+    Array placedStacks;
+    uint8_t tail[24];
     bool visible() const { return ((kind == 2 && focusable) || kind == 3) && removed == 0; }
     float topOffset(float fallback) const {
         float rise=high.y-position.y;
@@ -70,7 +73,7 @@ struct Object {
         return rise;
     }
 };
-static_assert(sizeof(Object) == 336 && offsetof(Object,name) == 80 &&
+static_assert(sizeof(Object) == 336 && offsetof(Object,name) == 80 && offsetof(Object,placedStacks)==0x120 &&
               offsetof(Object,focusable)==0x4a && offsetof(Object,useType)==0xb4 &&
               offsetof(Object,itemId)==0x9c && offsetof(Object,hasItemId)==0xb0 &&
               offsetof(Object,usedByPlayer)==0xd0 && offsetof(Object,locked)==0xe2 && offsetof(Object,lockLevel)==0xe4 &&
@@ -152,6 +155,11 @@ enum Category {
 };
 
 inline constexpr int Important=-3, Bonuses=-2, AllItems=-1;
+inline constexpr int QuestLayer=-8, MissionLayer=-7, BossLayer=-6, OreLayer=-5, TreasureLayer=-4;
+enum MapFlag : uint8_t { Objective=1, Mission=2, Boss=4, Ore=8, Treasure=16 };
+// Older Core and ItemMap binaries keep the original filter range.
+inline bool mapLayers=false;
+inline int firstFilter() { return mapLayers ? QuestLayer : Important; }
 
 inline bool isPlant(Category kind) { return kind==Plant || kind==RarePlant; }
 inline bool isLoose(Category kind) { return kind<Bookstand; }

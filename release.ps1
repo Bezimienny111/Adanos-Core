@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 param([string]$ReShade,[string]$OutDir="$PSScriptRoot\dist",
-      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.24')
+      [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.25')
 $ErrorActionPreference='Stop'
 if ($ReShade) {
     $ReShade=(Resolve-Path -LiteralPath $ReShade).Path

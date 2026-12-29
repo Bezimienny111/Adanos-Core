@@ -1,4 +1,4 @@
-# Adanos Core 0.1.24
+# Adanos Core 0.1.25
 
 **[Pobierz Core i wtyczki (ZIP)](https://github.com/Bezimienny111/Adanos-Core/blob/main/DOWNLOADS.md#polski)** · **[Download Core and plugins (ZIP)](https://github.com/Bezimienny111/Adanos-Core/blob/main/DOWNLOADS.md#english)**
 
@@ -13,12 +13,20 @@
 
 [**🐞 Zgłoś błąd na Discordzie**](https://discord.gg/hP2g4MQS5T) · Podaj nazwę wtyczki i numery wersji gry, Core oraz wtyczki. Opisz, jak odtworzyć problem.
 
+### Nowości w Core 0.1.25
+
+- **ItemMap 0.1.10** obsługuje śledzenie zadań z dziennika. Najedź na aktywne zadanie i naciśnij **Shift + PPM**. Core sprawdza postęp, wybiera kolejny cel i pokazuje tytuł po zamknięciu dziennika. W trybie „Wszystkie” limit dla każdego rodzaju przedmiotu wynosi dwa najbliższe miejsca na brakującą sztukę.
+- **F6 → Core → Ramki napisów HUD** zmienia tło i ramki wierszy FPS, diagnostyki, VobLocatora, zadania i AutoLoot. Widoczne wiersze układają się jeden pod drugim. Ustawienie zapisuje się w `AdanosCore.ini` jako `StatusFrames`.
+- **VobLocator** rozróżnia żywe postacie i zwłoki na podstawie stanu postaci. Opróżnione ciała można ukryć w ustawieniach.
+
+Przy zamkniętej grze podmień `AdanosCore.addon64` oraz odpowiednie DLL w `AdanosPlugins`. Do nowych funkcji mapy zainstaluj również [ItemMap 0.1.10](https://github.com/Bezimienny111/Adanos-ItemMap/releases/tag/v0.1.10). Zachowaj swoje INI i ReShade.
+
 ### Pełny ekran i cienie RT w Core 0.1.24
 
 - **F6 i F7** pozostawiają grę na pierwszym planie. Otwarcie ustawień lub mapy na pełnym ekranie nie wymaga już przełączania gry w tryb okienkowy bez ramek.
 - **VobLocator** rozpoznaje kamerę również przy włączonej opcji „Cienie z Ray Tracing”. Po wczytaniu świata wyświetla znaczniki zamiast stale pokazywać „Oczekiwanie na świat gry…”.
 
-Obie poprawki sprawdzono w grze na Adanosie 1.3.1 (1e5bb572). Przy aktualizacji z Core 0.1.23 wystarczy zastąpić `AdanosCore.addon64` plikiem z paczki Core 0.1.24. Zachowaj pliki INI i dotychczasowe DLL wtyczek.
+Obie poprawki sprawdzono w grze na Adanosie 1.3.1 (1e5bb572).
 
 ### Start VobLocatora w Core 0.1.23
 
@@ -159,12 +167,20 @@ Testy poza grą wymagają siedmiu repozytoriów modułów DLL obok Core. Użyj `
 
 [**🐞 Report a bug on Discord**](https://discord.gg/hP2g4MQS5T) · Include your Adanos and Core versions, the plugin name and version, and steps to reproduce the issue.
 
+### What's new in Core 0.1.25
+
+- **ItemMap 0.1.10** supports journal tracking. Hover over a running quest and press **Shift + right-click**. Core checks progress, selects the next target and keeps the title on screen. All mode shows up to two nearby locations per missing unit of each item.
+- **F6 → Core → HUD text frames** controls the background and border of FPS, metrics, VobLocator, quest and AutoLoot rows. Visible rows stack automatically. Core saves `StatusFrames` in `AdanosCore.ini`.
+- **VobLocator** uses character state to distinguish living NPCs from corpses. You can hide looted bodies.
+
+Close the game, replace `AdanosCore.addon64` and update the relevant DLLs in `AdanosPlugins`. Install [ItemMap 0.1.10](https://github.com/Bezimienny111/Adanos-ItemMap/releases/tag/v0.1.10) for the new map features. Keep your INI files and ReShade setup.
+
 ### Fullscreen and ray-traced shadows in Core 0.1.24
 
 - **F6 and F7** keep the game in the foreground. You can open settings or the map in fullscreen without switching to borderless windowed mode.
 - **VobLocator** now detects the camera with ray-traced shadows enabled. Once the world loads, markers appear instead of a persistent “Waiting for game world…” message.
 
-Both fixes were verified in-game on Adanos 1.3.1 (1e5bb572). To update from Core 0.1.23, replace only `AdanosCore.addon64` with the file from the Core 0.1.24 package. Keep your existing INI files and plug-in DLLs.
+Both fixes were verified in-game on Adanos 1.3.1 (1e5bb572).
 
 ### VobLocator startup in Core 0.1.23
 

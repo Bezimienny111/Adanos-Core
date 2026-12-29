@@ -132,20 +132,66 @@ inline void buildings(Scenery& scene,Bytes data,const std::vector<Bytes>& names,
     }
 }
 
-inline void stands(Scenery& scene,Bytes data,const std::vector<Bytes>& names) {
+struct Locations {
+    using Points=std::map<std::string,std::vector<Vec3>,std::less<>>;
+    Points areas,enclaves;
+
+    static std::string entrance(const std::string& id) {
+        // The Nordmar mine is underground. Its gathering point is by Reto.
+        if (id=="nrd_bigmine") return "fp_hammer_mine";
+        return "teleport_"+id;
+    }
+
+    void placeEnclaves(const auto& terrain) {
+        for (auto& [id,points]:enclaves) {
+            // Town anchors can float above buildings or underground camps.
+            // Prefer a nearby authored arrival point over an arbitrary roof.
+            auto it=areas.find(entrance(id));
+            for (auto& point:points) {
+                if (it!=areas.end() && it->second.size()==1) {
+                    const auto delta=it->second.front()-point;
+                    if (delta.x*delta.x+delta.z*delta.z<100.f*100.f) {
+                        point=it->second.front();
+                        continue;
+                    }
+                }
+                if (auto height=terrain.ground(point)) point.y=*height;
+            }
+        }
+    }
+};
+
+inline void stands(Scenery& scene,Bytes data,const std::vector<Bytes>& names,Locations* locations=nullptr) {
     for (size_t i=0;i<names.size();++i) {
-        if (names[i].size()>=96 || names[i].size()<28) continue;
+        if (names[i].size()>=96 || names[i].empty()) continue;
         auto name=lower(names[i]);
-        if (!name.starts_with("g3_object_interact_bookstand_") &&
-            !name.starts_with("g3_object_interact_stoneplate_")) continue;
+        bool standName=name.starts_with("g3_object_interact_bookstand_") ||
+                       name.starts_with("g3_object_interact_stoneplate_");
+        const bool enclave=locations && locations->enclaves.contains(name);
+        const bool area=locations && locations->areas.contains(name);
+        if (!standName && !enclave && !area) continue;
         uint16_t index=uint16_t(i);
         Bytes key(reinterpret_cast<const char*>(&index),2);
         for (size_t p=0;(p=data.find(key,p))!=data.npos && p+154<=data.size();p+=2) {
             auto m=get<DirectX::XMFLOAT4X4>(data,p+2);
             if (m._14 || m._24 || m._34 || m._44!=1) continue;
             auto low=get<Vec3>(data,p+130),high=get<Vec3>(data,p+142);
+            Vec3 pos{m._41,m._42,m._43};
+            const auto point=pos*.01f-worldOrigin;
+            if (!(point.squared()<1e8f)) continue;
+            // Enclave anchors have coincident bounds. Ignore actors with the same name.
+            if (enclave && (low-high).squared()==0 && (pos-low).squared()<.01f && pos.squared()>1.f) {
+                auto& list=locations->enclaves.at(name);
+                if (list.size()<32) list.push_back(point);
+                continue;
+            }
             if (!worldBounds(low,high) || !(m._41>=low.x-1 && m._41<=high.x+1 &&
                 m._42>=low.y-1 && m._42<=high.y+1 && m._43>=low.z-1 && m._43<=high.z+1)) continue;
+            if (area) {
+                auto& list=locations->areas.at(name);
+                if (list.size()<32) list.push_back(point);
+            }
+            if (!standName) continue;
             if (scene.stands.size()>=4096) return;
             Scenery::Stand stand{Vec3{m._41,m._42,m._43}*.01f-worldOrigin,{}};
             std::memcpy(stand.name,name.data(),name.size());
@@ -154,7 +200,7 @@ inline void stands(Scenery& scene,Bytes data,const std::vector<Bytes>& names) {
     }
 }
 
-inline void world(Scenery& scene,const Path& folder,bool baseOnly,HANDLE stop,bool walls) {
+inline void world(Scenery& scene,const Path& folder,bool baseOnly,HANDLE stop,bool walls,Locations* locations=nullptr) {
     std::vector<std::unique_ptr<Pak>> archives;
     std::map<std::string,Pak*> nodes,meshes;
     for (const std::string stem:{"Projects_compiled","_compiledPhysic"}) {
@@ -184,14 +230,14 @@ inline void world(Scenery& scene,const Path& folder,bool baseOnly,HANDLE stop,bo
         auto names=strings(data);
         if (names.empty()) continue;
         if (staticMesh) buildings(scene,data,names,meshes,cache);
-        else stands(scene,data,names);
+        else stands(scene,data,names,locations);
     }
 }
 
-inline Scenery worldData(const Path& folder,HANDLE stop,bool walls,bool baseOnly=false) {
+inline Scenery worldData(const Path& folder,HANDLE stop,bool walls,bool baseOnly=false,Locations* locations=nullptr) {
     Scenery scene;
     items(scene,folder,baseOnly);
-    world(scene,folder,baseOnly,stop,walls);
+    world(scene,folder,baseOnly,stop,walls,locations);
     return scene;
 }
 

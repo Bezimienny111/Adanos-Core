@@ -84,8 +84,15 @@ struct Modules {
         }
         if (experience) xpLength=xpMode=nullptr;
         if (focusDraw) focusMode.reset();
-        if (features.locator) frameStyle=nullptr;
-        if (features.map) mapDisplay=nullptr;
+        if (features.locator) {
+            frameStyle=nullptr;
+            itemOutlines=nullptr;
+        }
+        if (features.map) {
+            mapDisplay=nullptr;
+            questPins=nullptr;
+            mapLayers=false;
+        }
         if (features.map && trailConfig) {
             trailConfig->clear(true);
             trailConfig=nullptr;
@@ -122,10 +129,16 @@ struct Modules {
             }
         }
         if (tab==MapTab) {
+            if (auto enable=GetProcAddress(dll,"EnableAdanosMapLayersV1")) {
+                std::bit_cast<void(*)()>(enable)();
+                mapLayers=true;
+            }
             auto get=std::bit_cast<TrailV1*(*)()>(GetProcAddress(dll,"GetAdanosTrailV1"));
             trailConfig=get ? get() : nullptr;
             auto display=std::bit_cast<MapDisplayV1*(*)()>(GetProcAddress(dll,"GetAdanosMapDisplayV1"));
             mapDisplay=display ? display() : nullptr;
+            auto pins=std::bit_cast<QuestPinsV1*(*)()>(GetProcAddress(dll,"GetAdanosQuestPinsV1"));
+            questPins=pins ? pins() : nullptr;
             if (auto late=GetProcAddress(dll,"DrawAdanosMapV2")) {
                 features.map=std::bit_cast<Draw>(late);
                 lateTrail=true;
@@ -144,7 +157,11 @@ struct Modules {
             auto get=std::bit_cast<GetSetting>(GetProcAddress(dll,name));
             return get ? get() : nullptr;
         };
-        if (tab==LocatorTab) frameStyle=setting("GetAdanosFrameStyleV1");
+        if (tab==LocatorTab) {
+            frameStyle=setting("GetAdanosFrameStyleV1");
+            auto get=std::bit_cast<ItemOutlinesV1*(*)()>(GetProcAddress(dll,"GetAdanosItemOutlinesV1"));
+            itemOutlines=get ? get() : nullptr;
+        }
         if (tab==FpsTab) {
             metricFlags=setting("GetAdanosMetricsV1");
             fpsText=std::bit_cast<FpsText>(GetProcAddress(dll,"GetAdanosFpsTextV1"));

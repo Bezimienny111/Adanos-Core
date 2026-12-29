@@ -27,13 +27,19 @@ struct Marker {
     std::string name{};
     float rise{};
     bool bonus=false;
+    union { uint16_t actorSlot=UINT16_MAX; uint16_t visualSlot; };
     uint32_t container=UINT32_MAX;
     Category lock=Chest;
     bool keyAlternative=false;
     bool used=false;
+    uint8_t layers=0; // API 1 padding before blocker
     uint32_t blocker=UINT32_MAX;
 
     bool onPage(int filter) const {
+        if (mapLayers && layers) {
+            if (filter>=QuestLayer && filter<=TreasureLayer) return layers & (1u<<(filter-QuestLayer));
+            if (filter==Important || filter==AllItems) return true;
+        }
         if (category>=Interactive) return false;
         if (category==Bookstand && (used || !bonusStand(name))) return false;
         if (filter==Important)
@@ -46,6 +52,13 @@ struct Marker {
     }
 
     std::wstring title(const Scenery& scene) const {
+        if (mapLayers && (layers&Treasure)) return tr(L"Piracki skarb",L"Pirate treasure");
+        if (mapLayers && (layers&Ore)) {
+            if (icon=="it_gold") return tr(L"Złoże złota",L"Gold vein");
+            if (icon=="it_ironore") return tr(L"Złoże żelaza",L"Iron vein");
+            if (icon=="it_sulfur") return tr(L"Złoże siarki",L"Sulfur vein");
+            return tr(L"Złoże magicznej rudy",L"Magic ore vein");
+        }
         if (category==Bookstand) {
             if (name.find("alchemy")!=name.npos) return tr(L"Pulpit alchemii",L"Alchemy lectern");
             if (name.find("smith")!=name.npos) return tr(L"Pulpit kowalstwa",L"Smithing lectern");
@@ -71,6 +84,11 @@ struct Marker {
     }
     std::wstring mapTitle(const Scenery& scene) const {
         auto label=title(scene);
+        if (mapLayers && (layers&Mission) && (category==Npc || category==Corpse)) {
+            if (category==Corpse) label=tr(L"Ciało – ",L"Body – ")+label;
+            auto item=scene.labels.find(icon);
+            if (item!=scene.labels.end() && item->second!=label) label+=L" • "+item->second;
+        }
         if (lock==KeyChest) label+=tr(L" (klucz)",L" (key)");
         if (lock>=LockI && lock<=LockIII) {
             label+=tr(L" (zamek ",L" (lock ");
@@ -82,6 +100,7 @@ struct Marker {
         return label;
     }
 };
+static_assert(sizeof(Marker)==112 && offsetof(Marker,container)==96 && offsetof(Marker,blocker)==108);
 struct Addresses { uintptr_t view{}, objects{}, actors{}, app{}; };
 
 struct MenuState {
@@ -136,6 +155,12 @@ public:
     }
     template<class T> bool get(uintptr_t p, T& value) const {
         return read(p, &value, sizeof(value));
+    }
+    bool readNpcDeath(uintptr_t state,bool& dead) const {
+        uint8_t flags{};
+        if (state<=65536 || !get(state+profile::npc::lifeFlags,flags)) return false;
+        dead=(flags & profile::npc::deadMask)!=0;
+        return true;
     }
     std::string name(const Object& obj) const { return engineString(obj.name); }
     std::string engineString(const uint8_t (&bytes)[24]) const {
@@ -275,11 +300,10 @@ public:
             target.id>=(entries.end-entries.begin)/sizeof(Actor)) return {};
         const auto actor=entries.begin+target.id*sizeof(Actor);
         uintptr_t state{};
-        uint8_t dead{};
+        bool dead{};
         int32_t points[5]{};
         static_assert(profile::npc::health==profile::npc::maxHealth+4*sizeof(int32_t));
-        if (!get(actor,state) || state<=65536 ||
-            !get(state+profile::npc::dead,dead) || dead || !get(actor+profile::npc::maxHealth,points) ||
+        if (!get(actor,state) || !readNpcDeath(state,dead) || dead || !get(actor+profile::npc::maxHealth,points) ||
             points[0]<=0 || points[4]<=0 || !get(table,check) || check.begin!=entries.begin ||
             check.end!=entries.end || !get(focusAddress,after) || after.present!=1 || after.id!=target.id) return {};
         return Vital{points[4],points[0]};
@@ -366,6 +390,7 @@ public:
     }
 
     void beginMap() { mapSnapshot.clear(); }
+    const std::vector<Object>& mapObjects() const { return mapSnapshot; }
 
     void refreshChests() {
         uintptr_t interaction{}, world{}, root{};
@@ -423,7 +448,8 @@ public:
         return true;
     }
 
-    bool refreshItems(Vec3 eye, float range, bool wholeWorld=false, const Scenery* scenery=nullptr) {
+    bool refreshItems(Vec3 eye, float range, bool wholeWorld=false, const Scenery* scenery=nullptr,bool* rebuilt=nullptr) {
+        if (rebuilt) *rebuilt=false;
         Interactions table, check;
         if (!get(address.objects,table) || !table.valid()) return false;
         objects.resize(table.count());
@@ -453,6 +479,7 @@ public:
             for (auto& ch:id) if (ch>='A' && ch<='Z') ch+='a'-'A';
             unsigned use=o.useType;
             bool bonus=false;
+            bool teleport=false;
             std::string alias;
             if (o.kind==2 && scenery) {
                 auto trait=scenery->traits.find(id);
@@ -471,10 +498,11 @@ public:
                 if (trait!=scenery->traits.end()) {
                     use=trait->second.use;
                     bonus=trait->second.bonus!=0;
+                    teleport=trait->second.teleport!=0;
                 }
             }
             if (id.empty()) continue;
-            auto kind=stand ? Bookstand : classify(o.kind,id,use,bonus);
+            auto kind=stand ? Bookstand : teleport ? Teleport : classify(o.kind,id,use,bonus);
             const auto lock=isChest(kind) ? chestLock(o) : Chest;
             if (kind==Chest) kind=lock;
             bonus=bonus && (kind==Ring || kind==Amulet || kind==BoostPotion || kind==Food || kind==Document);
@@ -485,10 +513,14 @@ public:
             else if (!alias.empty() && !scenery->tiles.contains(id)) id=std::move(alias);
             float fallback=isPlant(kind) ? .85f : isChest(kind) ? .95f : .25f;
             items.push_back({o.position,kind,std::move(id),false,std::move(key),o.topOffset(fallback),bonus});
+            if (!wholeWorld && o.kind==2 && isLoose(kind)) {
+                const auto index=&o-objects.data();
+                items.back().visualSlot=index<UINT16_MAX ? uint16_t(index) : UINT16_MAX;
+            }
             // ObjectRules::rolledContainer uses the array index as the key.
             if (isChest(kind)) {
                 auto& marker=items.back();
-                if (o.lootGenerated==1) marker.container=uint32_t(&o-objects.data());
+                if (o.lootGenerated==1 || (wholeWorld && mapLayers)) marker.container=uint32_t(&o-objects.data());
                 marker.lock=lock;
                 marker.keyAlternative=o.hasKey==1 && marker.lock>=LockI && marker.lock<=LockIII;
             }
@@ -522,6 +554,7 @@ public:
         }
         refreshChests();
         if (wholeWorld) mapSnapshot.swap(objects);
+        if (rebuilt) *rebuilt=true;
         return true;
     }
 
@@ -587,7 +620,7 @@ public:
         }
         for (auto i:active) {
             Actor actor;
-            uint8_t dead;
+            bool dead{};
             if (!read(a.begin+i*sizeof(Actor),&actor,offsetof(Actor,tail))
                 || actor.state<65536 || actor.active>1) continue;
             auto pose=poseById[i];
@@ -596,13 +629,13 @@ public:
             auto feet=pose ? pose->feet() : actor.position;
             if ((feet-eye).squared()>range*range && (!pose || !pose->hasRagdoll ||
                 (pose->ragdoll-eye).squared()>range*range)) continue;
-            if (!get(actor.state+profile::npc::dead,dead) || dead>1) continue;
+            if (!readNpcDeath(actor.state,dead)) continue;
             auto category=dead ? Corpse : disposition(pose);
             if (!dead && pose && pose->party==1 && heroParty(actor.state)) category=Companion;
             bool center=enemyCenter && (category==Hostile || category==Unfriendly);
-            auto anchor=pose ? pose->anchor(dead!=0,center) : feet+Vec3{0,dead?.45f:2.1f,0};
+            auto anchor=pose ? pose->anchor(dead,center) : feet+Vec3{0,dead?.45f:2.1f,0};
             people.push_back({anchor,category,{},dead && emptyInventory(bodies,uint32_t(i))});
-            personPoses.push_back({pose ? uint32_t(pose-poses.data()) : UINT32_MAX,uint32_t(i),dead!=0,center});
+            personPoses.push_back({pose ? uint32_t(pose-poses.data()) : UINT32_MAX,uint32_t(i),dead,center});
             if (!dead) {
                 if (!actor.active) ++poseOnly;
                 people.back().blocker=uint32_t(blockers.size());
